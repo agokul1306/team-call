@@ -9,7 +9,7 @@ export type Bowler = { id: string; balls: number; runs: number; wkts: number; ma
 export type Innings = {
   runs: number; wkts: number; balls: number; extras: Record<Extra, number>; batters: Batter[]; bowlers: Bowler[];
   striker: string | null; nonStriker: string | null; bowler: string | null; lastBowler: string | null;
-  over: Ball[]; fow: { runs: number; wkt: number; balls: number; id: string }[]; done: false | "all out" | "overs" | "target" | "closed";
+  over: Ball[]; fow: { runs: number; wkt: number; balls: number; id: string }[]; done: false | "all out" | "overs" | "target" | "closed" | "total";
 };
 export const legal = (b: Ball) => b.x !== "wd" && b.x !== "nb";
 export const overs = (balls: number) => `${Math.floor(balls / 6)}.${balls % 6}`;

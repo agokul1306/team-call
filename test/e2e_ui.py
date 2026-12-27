@@ -11,10 +11,10 @@ with sync_playwright() as p:
         # an iPhone-style player: joins first, allows notifications afterwards
         arun.add_init_script('''let p="default"; Object.defineProperty(Notification,"permission",{get:()=>p}); Notification.requestPermission=async()=>p="granted";
           PushManager.prototype.getSubscription=async()=>null; PushManager.prototype.subscribe=async()=>({endpoint:"https://push.test/arun",toJSON:()=>({endpoint:"https://push.test/arun"})});'''); arun.reload()
-        cap.click('text=Create a team'); assert cap.input_value('#join-team')=='Church Guys'; cap.fill('#join-name','Vijay'); cap.click('form .main')
+        cap.click('text=Start a team'); cap.fill('#join-team','Church Guys'); cap.fill('#join-name','Vijay'); cap.click('form .main'); cap.wait_for_selector('text=Set up your team')
         cap.click('.top a'); code = cap.inner_text('.code strong')
-        arun.fill('#join-team','NOPE123'); arun.fill('#join-name','Arun'); arun.click('form .main'); arun.wait_for_selector('text=That team code is not right')
-        arun.fill('#join-team',code.lower()); arun.click('form .main'); arun.wait_for_selector('text=No match planned'); arun.click('.setup button'); arun.wait_for_selector('.setup', state='detached'); arun.wait_for_timeout(500); assert not arun.locator('.tabs .ask').count()
+        arun.fill('#join-code','NOPE123'); arun.fill('#join-name','Arun'); arun.click('form .main'); arun.wait_for_selector('text=That team code is not right')
+        arun.fill('#join-code',code.lower()); arun.click('form .main'); arun.wait_for_selector('text=No match planned'); arun.click('.setup button'); arun.wait_for_selector('.setup', state='detached'); arun.wait_for_timeout(500); assert not arun.locator('.tabs .ask').count()
     if step == 'ask':
         cap.click('.tabs .ask'); cap.click('text=Create a match'); cap.fill('#new-opp','Royals'); cap.click('form .main')
         cap.fill('#new-overs','1'); cap.fill('#new-side','3'); cap.fill('#new-place','College ground'); cap.click('form .main')
@@ -28,7 +28,7 @@ with sync_playwright() as p:
         # playing XI with a guest, then the toss
         cap.fill('#guest','Mani'); cap.click('.box .inline button'); cap.select_option('#xi-cap', label='Vijay'); cap.click('text=Save the team'); cap.wait_for_selector('.squad >> text=Mani')
         arun.goto(U); arun.wait_for_selector('.block >> text=Playing XI'); arun.wait_for_selector('.say >> text=Vijay (c)'); arun.click('text=Got it')
-        cap.click('text=Next: the toss'); cap.click('.seg >> text="Church Guys"'); cap.click('.seg >> text="Bat"'); cap.click('text=Start scoring')
+        cap.click('text=Next: the toss'); cap.click('.seg >> text="Church Guys"'); cap.click('.seg >> text="Bat"'); cap.click('text=Next: the score'); cap.click('text=Ball by ball')
         def tap(*ks):
             for k in ks: cap.click(f'.nums >> text="{k}"')
         cap.click('.picklist >> text=Vijay'); cap.click('.picklist >> text=Arun'); cap.click('.pad form button')          # their bowler stays "Bowler 1"
@@ -38,10 +38,11 @@ with sync_playwright() as p:
         cc.set_offline(False); cap.wait_for_selector('.saved', state='detached')
         arun.goto(U); arun.wait_for_selector('.hero >> text=13/1'); arun.click('.hero'); arun.wait_for_selector('.score >> text=13/1'); assert not arun.locator('.pad').count()  # players watch, captains score
         cap.wait_for_selector('.nums'); tap(0); cap.wait_for_selector('.score >> text=Need 14 from 6 balls')
-        cap.click('.pad form button'); cap.click('.pad form button'); cap.click('.picklist >> text=Arun'); tap(4, 0)
+        cap.click('text=Ball by ball'); cap.click('.pad form button'); cap.click('.pad form button'); cap.click('.picklist >> text=Arun'); tap(4, 0)
         cap.click('.nums .out'); cap.click('.wrap >> text="Caught"'); cap.select_option('#fielder', label='Mani'); cap.click('text=Save wicket'); cap.click('.pad form button'); tap(1, 0, 0)
-        cap.wait_for_selector('.score >> text=Won by 8 runs'); cap.wait_for_selector('text=c Mani b Arun'); cap.wait_for_timeout(800); cap.click('text=Finish the match'); cap.select_option('#potm', label='Vijay'); cap.click('text=Save result'); cap.wait_for_selector('text=We won')
-        cap.goto(U+'#team'); cap.wait_for_selector('text=1 wickets') if cap.locator('text=1 wickets').count() else None
+        cap.wait_for_selector('.score >> text=Won by 8 runs'); cap.wait_for_selector('text=c Mani b Arun'); cap.wait_for_timeout(800); cap.click('text=Announce the winner'); cap.select_option('#potm', label='Vijay'); cap.click('text=Announce the result'); cap.wait_for_selector('text=We won')
+        cap.goto(U+'#team'); cap.wait_for_selector('.roster >> text=1 wicket')
+        arun.goto(U); arun.wait_for_selector('.block >> text=We won! Match vs Royals'); arun.click('text=Got it')
         # a best of 3 makes three matches; an alert belongs to its match
         cap.goto(U+'#new'); cap.click('text=Best of 3'); cap.fill('#new-opp','Kings'); cap.click('form .main'); cap.click('form .main'); cap.fill('#new-start-1',(datetime.datetime.now()+datetime.timedelta(days=4)).strftime('%Y-%m-%dT07:00')); cap.click('text="Every week"'); cap.click('form .main'); cap.click('text=Create 3 matches')
         for _ in range(3): cap.wait_for_selector('.block'); cap.click('.picks button >> nth=0'); cap.wait_for_timeout(500)
@@ -51,6 +52,20 @@ with sync_playwright() as p:
         arun.goto(U)
         for _ in range(5): arun.wait_for_selector('.block'); arun.click('.picks button >> nth=0'); arun.wait_for_timeout(500)
         arun.wait_for_selector('.hero'); arun.goto(U+'#me'); arun.fill('#me-shirt','18'); arun.click('.wrap >> text="Bowler"'); arun.click('form .main'); arun.wait_for_selector('text=Saved.')
+        # no ball-by-ball: only totals, no playing XI, then a change of mind halfway
+        cap.goto(U+'#new'); cap.fill('#new-opp','Stars'); cap.click('form .main'); cap.fill('#new-overs','10'); cap.fill('#new-side','11'); cap.click('form .main'); cap.fill('#new-start-1',(datetime.datetime.now()+datetime.timedelta(days=1)).strftime('%Y-%m-%dT07:00')); cap.click('form .main'); cap.uncheck('#new-ask'); cap.click('text=Create the match')
+        cap.click('.flow button >> nth=2'); cap.click('.seg >> text="Stars"'); cap.click('.seg >> text="Bat"'); cap.click('text=Next: the score'); cap.click('text=Enter the total')
+        cap.fill('#tot-r','80'); cap.fill('#tot-w','11'); cap.click('text=Save the total'); cap.wait_for_selector('text=wickets go from 0 to 10'); cap.fill('#tot-w','7'); cap.click('text=Save the total'); cap.wait_for_selector('.score >> text=Need 81 from 60 balls')
+        cap.click('text=Change the first innings total'); cap.click('text=Enter the total'); cap.fill('#tot-r','85'); cap.fill('#tot-w','7'); cap.click('text=Save the total'); cap.wait_for_selector('.score >> text=Need 86')
+        cap.click('text=Enter the total'); cap.fill('#tot-r','86'); cap.fill('#tot-w','3'); cap.fill('#tot-o','9'); cap.select_option('#tot-b','4'); cap.click('text=Save the total'); cap.wait_for_selector('.score >> text=Won by 7 wickets'); cap.click('text=Announce the winner'); cap.uncheck('#res-tell'); cap.click('text=Save the result'); cap.wait_for_selector('text=We won')
+        # roles: Arun becomes a scorer and sees the toss, but cannot create matches
+        cap.goto(U+'#team'); cap.click('.roster summary'); cap.click('.roster .seg >> text="Scorer"'); cap.wait_for_selector('text=Arun is now a scorer'); arun.goto(U+'#me'); arun.wait_for_selector('.top >> text=Scorer'); assert not arun.locator('.tabs .ask').count(); arun.goto(U+'#team'); assert not arun.locator('.roster summary').count()
+        cap.click('.top a[href="#team-edit"]'); cap.fill('#team-name','Church Guys XI'); cap.fill('#team-town','Chengalpattu'); cap.click('form .main'); cap.wait_for_selector('.top >> text=Church Guys XI')
+        # a second team asks to join the app
+        nc, neo = phone('neo'); neo.click('text=Start a team'); neo.fill('#join-team','Lions'); neo.fill('#join-name','Neo'); neo.fill('#join-contact','98400'); neo.click('form .main'); neo.wait_for_selector('text=Waiting for approval')
+        cap.goto(U); cap.click('text=1 new team is waiting'); cap.wait_for_selector('text=Contact: 98400'); cap.click('text=Turn down'); cap.fill('article input','Which league?'); cap.click('text=Turn it down'); cap.wait_for_selector('text=No team is waiting')
+        neo.reload(); neo.wait_for_selector('text=Which league?'); neo.click('text=Start again'); neo.click('text=Start a team'); neo.fill('#join-team','Lions'); neo.fill('#join-name','Neo'); neo.click('form .main'); neo.wait_for_selector('text=Waiting for approval')
+        cap.reload(); cap.click('text=Approve, with Neo as admin'); cap.wait_for_selector('.roster >> text=Lions'); neo.wait_for_selector('text=Set up your team', timeout=25000); assert not neo.locator('text=App admin').count(); neo.goto(U+'#app'); neo.wait_for_selector('.hero'); assert not neo.locator('text=Waiting for approval').count(); nc.close()
         # opens without signal
         cap.goto(U); cap.wait_for_selector('.hero'); cap.wait_for_timeout(500); cc.set_offline(True); cap.reload(); cap.wait_for_selector('.hero >> text=Kings'); cc.set_offline(False)
     assert not errs, errs

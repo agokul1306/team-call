@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { mark, overs, play, rate, verdict, type Ball, type Extra, type Innings, type Out } from "./engine";
 import { isDemo } from "./phone";
 import type { Backend, Match, State } from "./types";
-import { msg, pname, Seg, Sure, usFirst, type Act } from "./ui";
+import { msg, pname, runs as canRun, scores, Seg, Sure, usFirst, type Act } from "./ui";
 
 /* ---------- balls: from the server, plus the ones still waiting for signal ---------- */
 type Op = { add?: Ball; undo?: { inn: 1 | 2 } };
@@ -54,22 +54,28 @@ export function useBalls(mid: string, backend: Backend, playing: boolean) {
 
 export function innings(m: Match, balls: Ball[]) {
   const us = Math.min(m.side, m.xi?.length ?? m.side), first = usFirst(m);
-  const a = play(balls, 1, { overs: m.overs, size: first ? us : m.side, closed: m.closed >= 1 || balls.some((b) => b.inn === 2) });
-  const b = play(balls, 2, { overs: m.overs, size: first ? m.side : us, target: a.runs + 1, closed: m.closed >= 2 });
+  // A total typed in replaces what the balls add up to.
+  const whole = (I: Innings, k: 1 | 2): Innings => { const t = m.totals[k]; return t ? { ...I, runs: t.r, wkts: t.w, balls: t.b, done: "total" } : I; };
+  const a = whole(play(balls, 1, { overs: m.overs, size: first ? us : m.side, closed: m.closed >= 1 || !!m.totals[2] || balls.some((b) => b.inn === 2) }), 1);
+  const b = whole(play(balls, 2, { overs: m.overs, size: first ? m.side : us, target: a.runs + 1, closed: m.closed >= 2 }), 2);
   return { a, b, now: (a.done ? 2 : 1) as 1 | 2, end: a.done ? verdict(a, b, first, first ? m.side : us) : null };
 }
 
 /* ---------- live score ---------- */
-export function Live({ m, s, backend, act, onOver }: { m: Match; s: State; backend: Backend; act: Act; onOver: () => void }) {
-  const can = (s.me.role === "admin" || m.scorer === s.me.id) && !m.result && !m.cancelled;
+export function Live({ m, s, backend, act, onOver, pickXi }: { m: Match; s: State; backend: Backend; act: Act; onOver: () => void; pickXi: () => void }) {
+  const can = scores(s, m) && !m.result && !m.cancelled;
   const { balls, waiting, offline, error, add, undo } = useBalls(m.id, backend, !m.result);
   const [oops, setOops] = useState("");
-  const [seen, setSeen] = useState<1 | 2 | 0>(0);
+  const [seen, setSeen] = useState<1 | 2 | 0>(0), [how, setHow] = useState<{ inn: number; by: "balls" | "total" } | null>(null);
   if (!balls) return <p>{offline ? "No internet. The score will load when you are back online." : "Loading the score…"}</p>;
   const { a, b, now, end } = innings(m, balls);
   const first = usFirst(m), I = now === 1 ? a : b, usBat = (now === 1) === first;
   const bat = usBat ? s.team.name : m.opponent, left = m.overs * 6 - b.balls, need = a.runs + 1 - b.runs;
-  const run = async (p: Promise<void>) => { setOops(""); try { await act(p); } catch (e) { setOops(msg(e)); } };
+  const run = async (p: Promise<void>) => { setOops(""); try { await act(p); return true; } catch (e) { setOops(msg(e)); return false; } };
+  // Each innings is scored in its own way: every ball, or one total at the end. You can switch from balls to a total halfway.
+  const by = how?.inn === now ? how.by : I.batters.length ? "balls" : "", typed = m.totals[now === 2 ? 1 : 2];
+  const total = async (inn: 1 | 2, t: { runs: number; wkts: number; balls: number } | null) => { if (await run(backend.setTotal(m.id, inn, t))) setHow(null); };
+  const last = balls[balls.length - 1], canUndo = last && !m.totals[last.inn];
   const show = seen || now;
   return <>
     <div className="score">
@@ -80,12 +86,29 @@ export function Live({ m, s, backend, act, onOver }: { m: Match; s: State; backe
     </div>
     {(offline || waiting > 0) && <p className="saved" role="status">{offline ? `No signal. ${waiting ? `${waiting} ${waiting === 1 ? "ball is" : "balls are"} saved on this phone and will be sent later. Keep scoring.` : "Showing the last score."}` : "Saving…"}</p>}
     {(error || oops) && <p role="alert">{error || oops}</p>}
-    {can && (end ? <div className="acts"><button className="main" onClick={onOver}>Finish the match</button><button className="btn" onClick={undo}>Undo last ball</button></div>
-      : <Pad key={now} m={m} s={s} I={I} inn={now} usBat={usBat} add={add} last={balls[balls.length - 1]} undoLast={undo} end={() => run(backend.closeInnings(m.id, now))}
-          reopen={now === 2 && a.done === "closed" && m.closed === 1 && !b.batters.length ? () => run(backend.closeInnings(m.id, 0)) : undefined} />)}
+    {can && (end ? <div className="acts"><button className="main" onClick={onOver}>Announce the winner</button>{m.totals[2] ? <button className="btn" onClick={() => total(2, null)}>Change this total</button> : canUndo && <button className="btn" onClick={undo}>Undo last ball</button>}</div>
+      : by === "total" ? <TotalForm key={now} m={m} team={bat} target={now === 2 ? a.runs + 1 : undefined} from={I} save={(t) => total(now, t)} cancel={() => setHow(null)} />
+      : by === "" ? <section className="box"><h3>{now === 1 ? `${bat} bat first` : `${bat} bat second`}. How do you want to score?</h3>
+          <div className="types"><button onClick={() => (m.xi ? setHow({ inn: now, by: "balls" }) : pickXi())}><b>Ball by ball</b><small>{m.xi ? "Tap every ball. Full scorecard and player stats." : canRun(s) ? "Pick the playing XI first. Tap to do it now." : "The captain has to pick the playing XI first."}</small></button>
+            <button onClick={() => setHow({ inn: now, by: "total" })}><b>Enter the total</b><small>Just runs, wickets and overs when the innings ends.</small></button></div>
+          {now === 2 && (typed ? <button className="btn" onClick={() => total(1, null)}>Change the first innings total</button> : a.done === "closed" && m.closed === 1 ? <button className="btn" onClick={() => run(backend.closeInnings(m.id, 0))}>Go back to the first innings</button> : canUndo && <button className="btn" onClick={undo}>Undo last ball</button>)}</section>
+      : <><Pad key={now} m={m} s={s} I={I} inn={now} usBat={usBat} add={add} last={canUndo ? last : undefined} undoLast={undo} end={() => run(backend.closeInnings(m.id, now))} />
+          {waiting === 0 && <button className="btn" onClick={() => setHow({ inn: now, by: "total" })}>Enter the total instead</button>}</>)}
     {balls.length > 0 && <section className="cardwrap">{b.batters.length > 0 && <Seg label="Innings" items={[[1, first ? s.team.name : m.opponent], [2, first ? m.opponent : s.team.name]]} value={show} pick={(v) => setSeen(v as 1 | 2)} />}
-      <Card I={show === 1 ? a : b} m={m} s={s} /></section>}
+      {m.totals[show] && <p><small>The score was entered as a total, so this card shows only the balls that were scored.</small></p>}
+      <Card I={play(balls, show, { overs: m.overs, size: 99 })} m={m} s={s} /></section>}
   </>;
+}
+
+/* ---------- one innings as a total ---------- */
+function TotalForm({ m, team, target, from, save, cancel }: { m: Match; team: string; target?: number; from: Innings; save: (t: { runs: number; wkts: number; balls: number }) => void; cancel: () => void }) {
+  const [r, setR] = useState(from.runs ? String(from.runs) : ""), [w, setW] = useState(from.wkts ? String(from.wkts) : ""), [o, setO] = useState(String(from.balls ? Math.floor(from.balls / 6) : m.overs)), [b, setB] = useState(String(from.balls % 6));
+  const num = (v: string) => v.replace(/\D/g, "").slice(0, 3);
+  return <form className="box" onSubmit={(e) => { e.preventDefault(); save({ runs: +r, wkts: +w, balls: +o * 6 + +b }); }}><h3>{team}: innings total</h3>
+    {target !== undefined && <p>They need <b>{target}</b> to win.</p>}
+    <div className="two"><label>Runs<input id="tot-r" className="huge" inputMode="numeric" required value={r} onChange={(e) => setR(num(e.target.value))} /></label><label>Wickets<input id="tot-w" className="huge" inputMode="numeric" required value={w} onChange={(e) => setW(num(e.target.value))} /></label>
+      <label>Overs<input id="tot-o" inputMode="numeric" required value={o} onChange={(e) => setO(num(e.target.value))} /></label><label>And balls<select id="tot-b" value={b} onChange={(e) => setB(e.target.value)}>{[0, 1, 2, 3, 4, 5].map((n) => <option key={n}>{n}</option>)}</select></label></div>
+    <div className="acts"><button className="main">Save the total</button><button type="button" className="btn" onClick={cancel}>Back</button></div></form>;
 }
 
 /* ---------- the pad ---------- */
@@ -93,7 +116,7 @@ const EXTRA: Record<Extra, string> = { wd: "Wide", nb: "No ball", b: "Bye", lb: 
 const OUTS: Out[] = ["bowled", "caught", "lbw", "run out", "stumped", "hit wicket"];
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
-function Pad({ m, s, I, inn, usBat, add, last, undoLast, end, reopen }: { m: Match; s: State; I: Innings; inn: 1 | 2; usBat: boolean; add: (b: Ball) => void; last?: Ball; undoLast: () => void; end: () => void; reopen?: () => void }) {
+function Pad({ m, s, I, inn, usBat, add, last, undoLast, end }: { m: Match; s: State; I: Innings; inn: 1 | 2; usBat: boolean; add: (b: Ball) => void; last?: Ball; undoLast: () => void; end: () => void }) {
   // Picked by the scorer but not part of a ball yet.
   const [pick, setPick] = useState<{ s?: string; n?: string; b?: string }>({});
   const [flip, setFlip] = useState(false), [x, setX] = useState<Extra | null>(null), [wicket, setWicket] = useState(false), [swap, setSwap] = useState<"" | "s" | "n" | "b">("");
@@ -118,7 +141,7 @@ function Pad({ m, s, I, inn, usBat, add, last, undoLast, end, reopen }: { m: Mat
     return <Pick key={ask + I.wkts + I.balls} label={swap ? "Change to" : label} list={list} name={nm} info={(id) => { const p = isBat ? I.batters.find((q) => q.id === id) : undefined, q = I.bowlers.find((z) => z.id === id); return p ? `${p.runs} (${p.balls})` : !isBat && q ? `${overs(q.balls)}-${q.runs}-${q.wkts}` : ""; }}
       type={isBat ? !usBat : usBat} hint={isBat ? `Batter ${I.batters.length + (ask === "n" && pick.s ? 1 : 0) + 1}` : `Bowler ${I.bowlers.length + 1}`}
       done={(id) => { if (ask === "b") setPick({ ...pick, b: id }); else setEnd(ask, id); setSwap(""); }}
-      cancel={swap ? () => setSwap("") : undefined} undo={undo} extra={reopen && <button className="btn" onClick={reopen}>Go back to the first innings</button>} />;
+      cancel={swap ? () => setSwap("") : undefined} undo={undo} />;
   }
   const base = { inn, s: st!, n: nst!, b: bw!, w: null, o: null, f: null } as const;
   const runs = (n: number) => { add(!x ? { ...base, r: n, x: null, xr: 0 } : x === "nb" ? { ...base, r: n, x, xr: 1 } : x === "wd" ? { ...base, r: 0, x, xr: n + 1 } : { ...base, r: 0, x, xr: n }); setX(null); };
@@ -138,12 +161,12 @@ function Pad({ m, s, I, inn, usBat, add, last, undoLast, end, reopen }: { m: Mat
 }
 const I2 = () => <i className="facing" aria-label="Facing" />;
 
-function Pick({ label, list, name, info, type, hint, done, cancel, undo, extra }: { label: string; list: string[]; name: (id: string) => string; info: (id: string) => string; type: boolean; hint: string; done: (id: string) => void; cancel?: () => void; undo?: () => void; extra?: React.ReactNode }) {
+function Pick({ label, list, name, info, type, hint, done, cancel, undo }: { label: string; list: string[]; name: (id: string) => string; info: (id: string) => string; type: boolean; hint: string; done: (id: string) => void; cancel?: () => void; undo?: () => void }) {
   const [t, setT] = useState("");
   return <div className="pad"><h3>{label}</h3>
     {list.length > 0 && <div className="picklist">{list.map((id) => <button key={id} onClick={() => done(id)}>{name(id)}<small>{info(id)}</small></button>)}</div>}
     {type && <form className="inline" onSubmit={(e) => { e.preventDefault(); done("o:" + (t.trim() || hint)); }}><label>{list.length ? "Or someone new" : "Their name"}<input id="opp" maxLength={30} value={t} placeholder={hint} onChange={(e) => setT(e.target.value)} /></label><button className="main">Add</button></form>}
-    <div className="acts">{cancel && <button className="btn" onClick={cancel}>Back</button>}{!cancel && undo && <button className="btn" onClick={undo}>Undo last ball</button>}{extra}</div></div>;
+    <div className="acts">{cancel && <button className="btn" onClick={cancel}>Back</button>}{!cancel && undo && <button className="btn" onClick={undo}>Undo last ball</button>}</div></div>;
 }
 
 function Wicket({ x, st, nst, name, fielders, done, cancel }: { x: Extra | null; st: string; nst: string; name: (id: string) => string; fielders: string[]; done: (w: { how: Out; who: string; runs: number; f: string | null }) => void; cancel: () => void }) {

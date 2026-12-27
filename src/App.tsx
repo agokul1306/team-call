@@ -1,25 +1,27 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { APK_URL, APP_NAME } from "./config";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { APP_NAME } from "./config";
 import { AlertPage, EditMatch, NewMatchPage, Plus, SeriesPage } from "./create";
 import { MatchPage } from "./match";
-import { AnswerFor, Matches, Me, Team } from "./screens";
-import { clearAlert, isAndroidApp, isAndroidBrowser, isDemo, isInstalled, isIphone, onAlert, openSetup, registerPhone, ring, setupStatus, stopRing, takeLaunch, type Setup } from "./phone";
-import type { Backend, Question, State } from "./types";
-import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, KINDS, msg, Row, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon } from "./ui";
+import { AnswerFor, Matches, Me, Team, TeamEdit } from "./screens";
+import { AppAdmin, Start, Waiting } from "./start";
+import { clearAlert, isAndroidApp, isDemo, onAlert, openSetup, registerPhone, ring, setupStatus, stopRing, takeLaunch, type Setup } from "./phone";
+import type { Backend, HomeData, Question, State } from "./types";
+import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, KINDS, msg, Row, runs, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon } from "./ui";
 
-const store = { get: () => { try { const s = JSON.parse(localStorage.getItem("tc-state") || "null") as State | null; return s?.matches ? s : undefined; } catch { return undefined; } },
-  set: (s: State | null) => { try { localStorage.setItem("tc-state", JSON.stringify(s)); } catch { /* private mode */ } } };
+const store = { get: () => { try { const h = JSON.parse(localStorage.getItem("tc-home") || "null") as HomeData | null; return h?.state?.matches ? h : undefined; } catch { return undefined; } },
+  set: (h: HomeData | null) => { try { localStorage.setItem("tc-home", JSON.stringify(h)); } catch { /* private mode */ } } };
 
 export function App({ backend }: { backend: Backend }) {
-  const [state, setState] = useState<State | null | undefined>(() => (isDemo ? undefined : store.get()));
+  const [home, setHome] = useState<HomeData | null | undefined>(() => (isDemo ? undefined : store.get()));
+  const state = home === undefined ? undefined : home?.state ?? null;
   const [error, setError] = useState("");
   const [route, setRoute] = useState(location.hash.slice(1));
   const [toast, setToast] = useState("");
 
   const refresh = useCallback(async () => {
     try {
-      const s = await backend.state();
-      setState(s); setError("");
+      const s = await backend.home();
+      setHome(s); setError("");
       if (!isDemo) store.set(s);
     } catch (e) { setError(msg(e)); }
   }, [backend]);
@@ -45,7 +47,7 @@ export function App({ backend }: { backend: Backend }) {
     return () => { clearInterval(t); removeEventListener("hashchange", nav); document.removeEventListener("visibilitychange", visible); };
   }, [backend, refresh, wake]);
 
-  const myId = state?.me.id;
+  const myId = state?.me.id ?? (home?.request || home?.boss ? "no-team" : undefined);
   useEffect(() => { if (myId) registerPhone(backend, myId).catch((e) => console.warn("push setup", e)); }, [myId, backend]);
   const color = COLORS[state?.team.color ?? "cherry"] ?? COLORS.cherry;
   useEffect(() => { document.documentElement.style.setProperty("--team", color); }, [color]);
@@ -65,19 +67,21 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => { (window as { tcBack?: () => boolean }).tcBack = () => { if (!blocked && !location.hash.slice(1)) return false; if (!blocked) go(); return true; }; }, [blocked]);
 
   if (state === undefined) return <main className="app"><div className="page center">{error ? <><p role="alert">{error}</p><button className="main" onClick={refresh}>Try again</button></> : <><Ball /><p>Loading…</p></>}</div></main>;
-  if (state === null) return <main className="app"><Join backend={backend} act={act} /></main>;
+  if (state === null) return <main className="app">{route === "app" && home?.boss ? <AppAdmin boss={home.boss} backend={backend} act={act} />
+    : home?.request ? <Waiting r={home.request} backend={backend} act={act}><SetupCard register={() => registerPhone(backend, "no-team")} /></Waiting>
+    : <Start backend={backend} act={act} boss={home?.boss ?? null} />}</main>;
   if (blocked) { const q = waiting[0]; return <Block key={q.id} q={q} left={waiting.length} send={async (pick) => {
     stopRing(); await act(backend.answer(q.id, pick)); clearAlert(q.id).catch(() => {});
     setToast(q.kind === "match" ? (pick === 0 ? `You're in. ${count(q, 0) + 1} players in so far.` : `Saved: ${q.options[pick]}. Thanks for telling the team.`) : "Saved. Thanks!");
   }} />; }
 
-  const admin = state.me.role === "admin";
+  const admin = runs(state), boss = home?.boss ?? null;
   const [, page = route, id = ""] = /^(q|match|edit|series|add|alert)-(.+)$/.exec(route) ?? [];
   const q = page === "q" ? state.questions.find((x) => x.id === id) : undefined;
   const m = state.matches.find((x) => x.id === (q?.kind === "match" ? q.matchId : ["match", "edit", "alert"].includes(page) ? id : ""));
   const p = { s: state, backend, act };
   const tabs: [string, string, Icon][] = [["", "Home", "home"], ["matches", "Matches", "list"], ["team", "Team", "team"], ["me", "Me", "me"]];
-  const tab = tabs.some(([r]) => r === route) ? route : page === "match" || page === "series" ? "matches" : id || route === "new" || route === "plus" || route === "alert" ? "-" : "";
+  const tab = route === "app" ? "me" : route === "team-edit" ? "team" : tabs.some(([r]) => r === route) ? route : page === "match" || page === "series" ? "matches" : id || route === "new" || route === "plus" || route === "alert" ? "-" : "";
   const making = admin && (page === "new" || page === "add" || page === "alert" || page === "edit" || page === "plus");
   const link = ([r, label, icon]: [string, string, Icon]) => <a key={r} href={`#${r}`} aria-current={tab === r ? "page" : undefined}><I n={icon} />{label}</a>;
   return (
@@ -90,10 +94,12 @@ export function App({ backend }: { backend: Backend }) {
         : m ? <MatchPage key={m.id} m={m} {...p} />
         : q ? <Detail key={q.id} q={q} {...p} />
         : page === "series" ? <SeriesPage id={id} s={state} />
+        : route === "app" && boss ? <AppAdmin boss={boss} backend={backend} act={act} />
+        : route === "team-edit" && state.me.role === "admin" ? <TeamEdit {...p} />
         : route === "matches" ? <Matches s={state} />
         : route === "team" ? <Team {...p} />
-        : route === "me" ? <Me {...p} />
-        : <Home s={state} backend={backend} />}
+        : route === "me" ? <Me {...p} boss={boss} />
+        : <Home s={state} backend={backend} asks={boss?.requests.length ?? 0} />}
       {toast && <p className="toast" role="status">{toast}</p>}
       {!(making && page !== "plus") && <nav className="tabs" aria-label="Main">{tabs.slice(0, 2).map(link)}
         {admin && <a className="ask" href="#plus" aria-label="Create a match or send an alert"><I n="plus" /></a>}
@@ -128,8 +134,8 @@ function Block({ q, left, send }: { q: Question; left: number; send: (n: number)
 }
 
 /* ---------- home ---------- */
-function Home({ s, backend }: { s: State; backend: Backend }) {
-  const admin = s.me.role === "admin", { won, lost, tied } = s.record;
+function Home({ s, backend, asks }: { s: State; backend: Backend; asks: number }) {
+  const admin = runs(s), { won, lost, tied } = s.record;
   // a match being played comes first, then the next one
   const matches = s.matches.filter(current).sort((a, b) => Number(stage(b) === "live") - Number(stage(a) === "live") || byStart(a, b));
   const open = s.questions.filter((q) => q.open && q.kind !== "match"), past = s.questions.filter((q) => !q.open && q.kind !== "match").slice(0, 8);
@@ -138,6 +144,8 @@ function Home({ s, backend }: { s: State; backend: Backend }) {
     <header className="top"><div><h1>{s.team.name}</h1>{won + lost + tied > 0 && <p>{won} won, {lost} lost{tied > 0 && `, ${tied} tied`}</p>}</div><a href="#team">{s.members.length} {s.members.length === 1 ? "player" : "players"}</a></header>
     <div className="page">
       <SetupCard register={() => registerPhone(backend, s.me.id)} />
+      {asks > 0 && <a className="nudge" href="#app"><b>{asks === 1 ? "1 new team is" : `${asks} new teams are`} waiting.</b> Tap to approve.</a>}
+      <FirstSteps s={s} />
       {matches[0] ? <Ticket m={matches[0]} s={s} hero /> : <div className="ticket hero none"><Ball /><div className="fixture"><div><h2>No match planned</h2><p>{admin ? "Tap + to create the next one." : "You'll get an alert when the captain plans the next one."}</p></div></div></div>}
       {matches.slice(1, 3).map((m) => <Ticket key={m.id} m={m} s={s} />)}
       {matches.length > 3 && <a className="btn" href="#matches">See all {matches.length} matches</a>}
@@ -146,6 +154,15 @@ function Home({ s, backend }: { s: State; backend: Backend }) {
       {past.length > 0 && <section><h3>Earlier</h3><div className="rows">{past.map((q) => <Row key={q.id} q={q} s={s} />)}</div></section>}
     </div>
   </>;
+}
+
+/* A new team's admin gets a short list until the team is ready. */
+function FirstSteps({ s }: { s: State }) {
+  if (s.me.role !== "admin" || s.record.won + s.record.lost + s.record.tied > 0) return null;
+  const steps: [string, string, boolean][] = [["Add your team's details", "#team-edit", !!(s.team.town || s.team.ground || s.team.about)], ["Invite your players", "#team", s.members.length > 1], ["Choose a captain", "#team", s.members.some((m) => m.role === "captain")], ["Choose up to 2 scorers", "#team", s.members.some((m) => m.role === "scorer")], ["Create your first match", "#new", s.matches.length > 0]];
+  const left = steps.filter((x) => !x[2]).length;
+  if (!left) return null;
+  return <details className="first"><summary>Set up your team: {steps.length - left} of {steps.length} done</summary><ol>{steps.map(([t, to, ok]) => <li key={t} className={ok ? "ok" : ""}><a href={to}><I n={ok ? "yes" : "next"} />{t}</a></li>)}</ol></details>;
 }
 
 /* ---------- permissions ---------- */
@@ -167,7 +184,7 @@ function SetupCard({ register }: { register: () => Promise<void> }) {
 function Detail({ q, s, backend, act }: { q: Question; s: State; backend: Backend; act: Act }) {
   const { note, run } = useDo(act);
   const [mine, setMine] = useState(q.notes[s.me.id] ?? "");
-  const admin = s.me.role === "admin", a = q.answers, m = s.matches.find((x) => x.id === q.matchId);
+  const admin = runs(s), a = q.answers, m = s.matches.find((x) => x.id === q.matchId);
   const waiting = a ? s.members.filter((x) => a[x.id] === undefined) : [];
   const people = (list: State["members"]) => <ul className="people">{list.map((x) => <li key={x.id}><Shirt m={x} /><span>{x.name}{q.notes[x.id] && <small>{q.notes[x.id]}</small>}</span></li>)}</ul>;
   return <><Head back={m ? `match-${m.id}` : ""}>{KINDS[q.kind].label}</Head><div className={`page detail ${q.kind}`}>
@@ -184,29 +201,4 @@ function Detail({ q, s, backend, act }: { q: Question; s: State; backend: Backen
     {admin && q.open && <section className="tools">{a && q.kind !== "update" && <AnswerFor q={q} s={s} send={(x, i) => run(backend.answerFor(q.id, x, i), "Saved.")} />}
       <button className="btn" onClick={() => run(backend.close(q.id))}>Close this question</button></section>}
   </div></>;
-}
-
-/* ---------- first screen ---------- */
-function Join({ backend, act }: { backend: Backend; act: Act }) {
-  const [create, setCreate] = useState(false);
-  const [team, setTeam] = useState(""); const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault(); setBusy(true); setError("");
-    try { await act(create ? backend.createTeam(team, name) : backend.joinTeam(team, name)); } catch (x) { setError(msg(x)); }
-    if (alive.current) setBusy(false);
-  };
-  const top = <header className="cover"><Ball /><h1>{APP_NAME}</h1><p>Are you in?</p></header>;
-  // On iPhone, alerts only work from the Home Screen, and its login is separate from Safari's.
-  if (isIphone && !isInstalled) return <>{top}<div className="page"><h2>Add this to your Home Screen</h2>
-    <ol className="steps"><li>Open this page in Safari.</li><li>Tap Share.</li><li>Choose Add to Home Screen.</li><li>Open {APP_NAME} from your Home Screen and join there.</li></ol></div></>;
-  return <>{top}<form className="page" onSubmit={submit}>
-    {isAndroidBrowser && APK_URL && <a className="btn" href={APK_URL}>Get the Android app for full-screen alerts</a>}
-    <Seg label="Start" items={[["join", "Join a team"], ["create", "Create a team"]]} value={create ? "create" : "join"} pick={(v) => { setCreate(v === "create"); setTeam(v === "create" ? APP_NAME : ""); }} />
-    <label>{create ? "Team name" : "Team code"}<input id="join-team" required minLength={2} maxLength={create ? 40 : 10} autoCapitalize={create ? "words" : "characters"} autoComplete="off" value={team} onChange={(e) => setTeam(e.target.value)} /></label>
-    <label>Your name<input id="join-name" required minLength={2} maxLength={30} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-    {error && <p role="alert">{error}</p>}
-    <button className="main" disabled={busy}>{busy ? "One moment…" : create ? "Create team" : "Join team"}</button>
-  </form></>;
 }

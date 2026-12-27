@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { Backend, Draft, Format, Kind, Match, MatchSpec, NewMatch, State } from "./types";
-import { byStart, go, Head, I, KINDS, MatchRow, msg, Seg, Ticket, current, when } from "./ui";
+import { byStart, go, Head, I, KINDS, MatchRow, msg, runs, Seg, Ticket, current, when } from "./ui";
 
 export const Plus = () => <><Head>What do you want to do?</Head><div className="page choices">
   <a href="#new"><I n="bat" /><span><b>Create a match</b><small>Single match, best of 3 or 5, or a tournament</small></span></a>
@@ -16,7 +16,7 @@ const last = () => { try { return JSON.parse(localStorage.getItem("tc-last") || 
 export function NewMatchPage({ s, backend, cup, made }: { s: State; backend: Backend; cup?: string; made: (id: string) => Promise<void> }) {
   const was = last(), series = s.series.find((x) => x.id === cup);
   const [n, setN] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const [f, set] = useState<NewMatch>({ format: series ? "tournament" : "single", name: "", opponent: "", overs: was.overs ?? 20, side: was.side ?? 11, place: was.place ?? "", detail: "", round: "", starts: [""], ask: true, unsure: false, remind: 60, series: cup ?? null });
+  const [f, set] = useState<NewMatch>({ format: series ? "tournament" : "single", name: "", opponent: "", overs: was.overs ?? 20, side: was.side ?? 11, place: was.place || s.team.ground, detail: "", round: "", starts: [""], ask: true, unsure: false, remind: 60, series: cup ?? null });
   const up = (p: Partial<NewMatch>) => set((o) => ({ ...o, ...p }));
   const [gap, setGap] = useState<keyof typeof GAPS>("games");
   const count = COUNT[f.format], many = count > 1;
@@ -93,7 +93,7 @@ export function SeriesPage({ id, s }: { id: string; s: State }) {
     {(won >= to || lost >= to) && left > 0 && <p>The series is decided. You can still play the remaining {left === 1 ? "match" : `${left} matches`}, or open and cancel {left === 1 ? "it" : "them"}.</p>}
     {list.filter(current).sort(byStart).map((m) => <Ticket key={m.id} m={m} s={s} />)}
     {list.some((m) => !current(m)) && <div className="rows">{list.filter((m) => !current(m)).map((m) => <MatchRow key={m.id} m={m} />)}</div>}
-    {x.kind === "tournament" && s.me.role === "admin" && <a className="main" href={`#add-${x.id}`}>Add the next match</a>}</div></>;
+    {x.kind === "tournament" && runs(s) && <a className="main" href={`#add-${x.id}`}>Add the next match</a>}</div></>;
 }
 
 /* ---------- alerts: about one match, or for the whole team ---------- */

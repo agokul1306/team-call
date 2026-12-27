@@ -15,11 +15,13 @@ await fails(as(arun)("join_team", { team_code: "WRONG11", my_name: "Arun" }), /n
 await as(arun)("join_team", { team_code: ` ${s.team.code.toLowerCase()} `, my_name: "Arun" });
 await fails(as(bala)("join_team", { team_code: s.team.code, my_name: "arun " }), /already in the team/);
 await as(bala)("join_team", { team_code: s.team.code, my_name: "Bala" });
-await as(out)("create_team", { team_name: "Other team", my_name: "Outsider" });
+await as(out)("request_team", { team_name: "Other team", my_name: "Outsider", town: "Chennai", contact: "" });
+assert.equal(await as(out)("state"), null, "a new team waits for approval");
+await as(cap)("decide_request", { rid: (await as(cap)("home")).boss.requests[0].id, approve: true, why: "" });
 
 await fails(as(arun)("ask", Q), /Only a captain/);
 for (const [f, a] of [["remind_now", { qid: randomUUID() }], ["close_question", { qid: randomUUID() }], ["new_code", {}], ["remove_member", { member: s.me.id }], ["set_role", { member: s.me.id, new_role: "player" }]])
-  await fails(as(arun)(f, a), /Only a captain/);
+  await fails(as(arun)(f, a), /Only (a captain|the team admin)/);
 await fails(as(cap)("ask", { ...Q, closes_at: "2020-01-01" }), /already over/);
 const match = await as(cap)("ask", Q);
 const money = await as(cap)("ask", { ...Q, kind: "money", title: "Ball fund", options: ["Yes", "No"] });
@@ -43,6 +45,7 @@ assert.equal((await get(bala, money)).answered, 1);
 assert.equal(Object.values((await get(cap, money)).answers)[0], 1);
 assert.equal((await as(out)("state")).questions.length, 0);
 
+await db.exec("delete from public.notices");
 let due = await rpc("service_role", null, "claim_due");
 assert.equal(due.length, 2);
 assert.deepEqual(due.find((d) => d.id === match).devices.map((d) => d.token), ["https://push/b"], "only people who have not answered, only this team");
@@ -99,7 +102,7 @@ await fails(as(kav)("answer", { qid: m2, pick: 0 }), /closed/);
 await fails(as(cap)("cancel_match", { qid: m2 }), /already cancelled/);
 await fails(as(kav)("rename_me", { my_name: "BALA" }), /already has that name/);
 await as(kav)("rename_me", { my_name: "Kavin R" });
-await fails(as(cap)("leave_team"), /only captain/);
+await fails(as(cap)("leave_team"), /only admin/);
 await as(kav)("leave_team"); assert.equal(await as(kav)("state"), null);
 // version 2: profile, colour, notes, editing, results, stats
 const raj = randomUUID(); await as(raj)("join_team", { team_code: (await as(cap)("state")).team.code, my_name: "Raj" });
@@ -109,7 +112,7 @@ await as(raj)("save_me", { my_name: "Raj K", shirt: 7, skill: "Bowler" });
 const rid = (await as(raj)("state")).me.id, me = async (id) => (await as(cap)("state")).members.find((m) => m.id === id);
 assert.deepEqual([(await me(rid)).name, (await me(rid)).shirt, (await me(rid)).skill], ["Raj K", 7, "Bowler"]);
 await as(raj)("save_me", { my_name: "Raj K", shirt: null, skill: "" }); assert.equal((await me(rid)).shirt, null);
-await fails(as(raj)("set_color", { new_color: "royal" }), /Only a captain/);
+await fails(as(raj)("set_color", { new_color: "royal" }), /Only the team admin/);
 await fails(as(cap)("set_color", { new_color: "red;}" }), /one of the colours/);
 await as(cap)("set_color", { new_color: "royal" }); assert.equal((await as(raj)("state")).team.color, "royal");
 const m3 = await as(cap)("ask", { ...Q, starts_at: soon, place: "Old ground" });
@@ -167,7 +170,7 @@ assert.equal((await as(raj)("state")).questions[0].detail, "Captain (c), Raj K, 
 // toss, and who may score
 const ball = (o = {}) => ({ r: 0, s: "o:A", n: "o:B", b: rid, ...o });
 await fails(as(cap)("add_ball", { mid: f1, inn: 1, seq: 1, ball: ball() }), /toss first/);
-await fails(as(raj)("set_toss", { mid: f1, us: true, bat: false }), /captain or the scorer/);
+await fails(as(raj)("set_toss", { mid: f1, us: true, bat: false }), /captain or a scorer/);
 await as(cap)("set_scorer", { mid: f1, member: rid });
 await as(raj)("set_toss", { mid: f1, us: true, bat: false });
 await as(raj)("add_ball", { mid: f1, inn: 1, seq: 1, ball: ball({ r: 4 }) });
@@ -200,4 +203,51 @@ await as(cap)("change_match", { mid: f2, spec: sp2, again: true });
 s = await as(raj)("state"); assert.equal(s.questions.find((q) => q.id === s.matches.find((m) => m.id === f2).qid).mine, null);
 await as(cap)("drop_match", { mid: f2 }); await fails(as(cap)("drop_match", { mid: f2 }), /already cancelled/);
 await fails(as(cap)("set_toss", { mid: f2, us: true, bat: true }), /cancelled/);
+// version 4: app admin, team requests, roles, innings totals
+const [neo, joey] = [randomUUID(), randomUUID()];
+await rpc("service_role", null, "claim_due");
+await as(neo)("register_device", { kind: "android", token: "tok-neo", sub: null }); // before having a team
+await fails(as(neo)("request_team", { team_name: "X", my_name: "Neo", town: "", contact: "" }), /2 to 40/);
+await as(neo)("request_team", { team_name: "Lions", my_name: "Neo", town: "Tambaram", contact: "98400 00000" });
+let h = await as(neo)("home"); assert.deepEqual([h.state, h.boss, h.request.status], [null, null, "waiting"]);
+due = await rpc("service_role", null, "claim_due"); assert.deepEqual(due.filter((d) => /New team request: Lions/.test(d.title)).map((d) => d.devices.map((x) => x.token)), [["tok-cap"]], "the app admin hears about it");
+await fails(as(raj)("decide_request", { rid: randomUUID(), approve: true, why: "" }), /Only the app admin/);
+await fails(as(out)("make_admin", { member: rid }), /Only the app admin/, "a team admin is not the app admin");
+h = await as(cap)("home"); const rq = h.boss.requests.find((r) => r.team === "Lions"); assert.equal(rq.contact, "98400 00000"); assert.equal((await as(raj)("home")).boss, null);
+await as(cap)("decide_request", { rid: rq.id, approve: false, why: "Which league?" });
+h = await as(neo)("home"); assert.deepEqual([h.request.status, h.request.reason], ["rejected", "Which league?"]);
+await as(neo)("request_team", { team_name: "Lions", my_name: "Neo", town: "Tambaram", contact: "" });
+const rq2 = (await as(cap)("home")).boss.requests.find((r) => r.team === "Lions"); await as(cap)("decide_request", { rid: rq2.id, approve: true, why: "" });
+await fails(as(cap)("decide_request", { rid: rq2.id, approve: true, why: "" }), /already answered/);
+h = await as(neo)("home"); assert.deepEqual([h.state.me.role, h.state.team.town, h.request], ["admin", "Tambaram", null]);
+due = await rpc("service_role", null, "claim_due"); assert.deepEqual(due.find((d) => /Lions is approved/.test(d.title)).devices.map((d) => d.token), ["tok-neo"]);
+// roles inside the team
+await as(neo)("save_team", { team_name: "Tambaram Lions", town: "Tambaram", ground: "Railway ground", about: "Since 2019" });
+assert.equal((await as(neo)("state")).team.ground, "Railway ground");
+const crew = []; for (const nm of ["Ann", "Ben", "Cid", "Dan"]) { const u = randomUUID(); await as(u)("join_team", { team_code: (await as(neo)("state")).team.code, my_name: nm }); crew.push([u, (await as(u)("state")).me.id]); }
+const [[ann, annId], [ben, benId], [cid, cidId], [dan, danId]] = crew, roleOf = async (id) => (await as(neo)("state")).members.find((m) => m.id === id).role;
+await as(neo)("set_role", { member: annId, new_role: "captain" }); await as(neo)("set_role", { member: benId, new_role: "captain" });
+assert.deepEqual([await roleOf(annId), await roleOf(benId)], ["player", "captain"], "one captain at a time");
+await as(neo)("set_role", { member: annId, new_role: "scorer" }); await as(neo)("set_role", { member: cidId, new_role: "scorer" });
+await fails(as(neo)("set_role", { member: danId, new_role: "scorer" }), /already have two scorers/);
+await fails(as(ben)("set_role", { member: danId, new_role: "admin" }), /Only the team admin/); await fails(as(ben)("save_team", { team_name: "Hack", town: "", ground: "", about: "" }), /Only the team admin/); await fails(as(ben)("remove_member", { member: danId }), /Only the team admin/); await fails(as(neo)("set_role", { member: rid, new_role: "player" }), /not in the team/);
+const g1 = await as(ben)("create_match", { spec: { ...spec, format: "single", overs: 10, side: 11, starts: [D(1)], ask: true } });
+await fails(as(ann)("create_match", { spec: { ...spec, format: "single", starts: [D(1)] } }), /Only a captain/); await fails(as(dan)("set_toss", { mid: g1, us: true, bat: true }), /captain or a scorer/);
+// first innings typed in, second ball by ball, then typed over
+const T = (inn, runs, wkts, legal) => ({ mid: g1, inn, runs, wkts, legal });
+await fails(as(ann)("set_total", T(1, 90, 5, 60)), /batted first/);
+await as(ann)("set_toss", { mid: g1, us: true, bat: true });
+await fails(as(dan)("set_total", T(1, 90, 5, 60)), /captain or a scorer/); await fails(as(ann)("set_total", T(1, 90, 11, 60)), /0 to 10/); await fails(as(ann)("set_total", T(1, 90, 5, 61)), /10 over match/);
+await as(ann)("set_total", T(1, 90, 5, 60));
+await fails(as(ann)("add_ball", { mid: g1, inn: 1, seq: 1, ball: { r: 1, s: "g:A", n: "g:B", b: "o:C" } }), /entered as a total/);
+await as(cid)("add_ball", { mid: g1, inn: 2, seq: 1, ball: { r: 4, s: "o:A", n: "o:B", b: danId } });
+assert.deepEqual((await mt(dan, g1)).innings, [{ runs: 90, wkts: 5, balls: 60 }, { runs: 4, wkts: 0, balls: 1 }]);
+await fails(as(ann)("set_total", T(1, null, null, null)), /has to stay/); await fails(as(ann)("set_toss", { mid: g1, us: false, bat: true }), /Scoring has started/);
+await as(ann)("set_total", T(2, 85, 8, 60)); assert.deepEqual((await mt(dan, g1)).innings[1], { runs: 85, wkts: 8, balls: 60 });
+await as(ann)("set_total", T(2, null, null, null)); assert.equal((await mt(dan, g1)).innings[1].runs, 4); await as(ann)("set_total", T(2, 85, 8, 60));
+await as(ann)("finish_match", { mid: g1, result: "won", score: "Won by 5 runs", best: danId, tell: true });
+s = await as(dan)("state"); assert.match(s.questions[0].title, /^We won! Match vs Royals/); assert.equal(s.questions[0].detail, "Won by 5 runs. Player of the match: Dan"); assert.equal(s.record.won, 1);
+await as(cap)("make_admin", { member: danId }); assert.equal(await roleOf(danId), "admin");
+await as(neo)("leave_team"); await as(dan)("remove_member", { member: annId });
+await as(joey)("request_team", { team_name: "Old app", my_name: "Kid", town: "", contact: "" }); await as(joey)("cancel_request"); assert.equal((await as(joey)("home")).request, null);
 console.log("Database: all checks passed");

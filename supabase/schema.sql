@@ -139,6 +139,47 @@ do $$ declare q record; mid uuid; begin
   end loop;
 end $$;
 
+-- ---------- roles, team requests and innings totals (version 4) ----------
+-- admin: runs the team. captain: runs matches. scorer: toss, score, result. player: answers.
+alter table public.members drop constraint if exists members_role_check;
+alter table public.members add constraint members_role_check check (role in ('admin', 'captain', 'scorer', 'player'));
+alter table public.teams
+  add column if not exists town text not null default '',
+  add column if not exists ground text not null default '',
+  add column if not exists about text not null default '';
+alter table public.matches add column if not exists totals jsonb not null default '{}';  -- {"1": {"r": 120, "w": 6, "b": 120}}
+alter table public.devices alter column member_id drop not null;
+alter table public.devices add column if not exists user_id uuid;
+update public.devices d set user_id = m.user_id from public.members m where m.id = d.member_id and d.user_id is null;
+drop function if exists public.finish_match(uuid, text, text, text);
+
+create table if not exists public.super_admins (user_id uuid primary key, added_at timestamptz not null default now());
+create table if not exists public.team_requests (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  team_name text not null check (char_length(team_name) between 2 and 40),
+  town text not null default '' check (char_length(town) <= 60),
+  person text not null check (char_length(person) between 2 and 30),
+  contact text not null default '' check (char_length(contact) <= 60),
+  status text not null default 'waiting' check (status in ('waiting', 'approved', 'rejected')),
+  reason text not null default '' check (char_length(reason) <= 200),
+  created_at timestamptz not null default now()
+);
+create unique index if not exists one_waiting_request on public.team_requests (user_id) where status = 'waiting';
+create table if not exists public.notices (                  -- pushes for one person, waiting to be sent
+  id uuid primary key default gen_random_uuid(), user_id uuid not null, title text not null, body text not null
+);
+alter table public.super_admins enable row level security;
+alter table public.team_requests enable row level security;
+alter table public.notices enable row level security;
+revoke all on public.super_admins, public.team_requests, public.notices from anon, authenticated;
+
+-- The person who started the very first team looks after the app.
+insert into public.super_admins (user_id)
+select m.user_id from public.members m join public.teams t on t.id = m.team_id
+where m.role = 'admin' and not exists (select 1 from public.super_admins) order by t.created_at, m.joined_at limit 1
+on conflict do nothing;
+
 -- ---------- helpers (not callable from the app) ----------
 create or replace function public.tc_me() returns public.members
 language plpgsql stable security definer set search_path = '' as $$
@@ -153,8 +194,29 @@ create or replace function public.tc_admin() returns public.members
 language plpgsql stable security definer set search_path = '' as $$
 declare m public.members := public.tc_me();
 begin
-  if m.role <> 'admin' then raise exception 'Only a captain can do this.'; end if;
+  if m.role <> 'admin' then raise exception 'Only the team admin can do this.'; end if;
   return m;
+end $$;
+
+create or replace function public.tc_captain() returns public.members
+language plpgsql stable security definer set search_path = '' as $$
+declare m public.members := public.tc_me();
+begin
+  if m.role not in ('admin', 'captain') then raise exception 'Only a captain can do this.'; end if;
+  return m;
+end $$;
+
+create or replace function public.tc_boss() returns uuid
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.super_admins where user_id = auth.uid()) then raise exception 'Only the app admin can do this.'; end if;
+  return auth.uid();
+end $$;
+
+create or replace function public.tc_check_team(team_name text) returns void
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if char_length(trim(coalesce(team_name, ''))) not between 2 and 40 then raise exception 'A team name needs 2 to 40 letters.'; end if;
 end $$;
 
 create or replace function public.tc_code() returns text
@@ -178,17 +240,90 @@ language sql stable set search_path = '' as $$
   select not q.closed and (q.closes_at is null or q.closes_at > now())
 $$;
 
--- ---------- joining ----------
-create or replace function public.create_team(team_name text, my_name text) returns void
+-- ---------- starting a team ----------
+create or replace function public.tc_new_team(who uuid, person text, team_name text, town text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare tid uuid;
 begin
-  if auth.uid() is null then raise exception 'Not signed in.'; end if;
-  if exists (select 1 from public.members where user_id = auth.uid()) then raise exception 'You are already in a team.'; end if;
-  insert into public.teams (name, code) values (trim(team_name), public.tc_code()) returning id into tid;
-  insert into public.members (team_id, user_id, name, role) values (tid, auth.uid(), trim(my_name), 'admin');
+  insert into public.teams (name, code, town) values (trim(team_name), public.tc_code(), trim(coalesce(town, ''))) returning id into tid;
+  insert into public.members (team_id, user_id, name, role) values (tid, who, trim(person), 'admin');
 end $$;
 
+-- A new team waits for the app admin. Only the very first one starts at once, and its creator becomes the app admin.
+create or replace function public.request_team(team_name text, my_name text, town text, contact text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Not signed in.'; end if;
+  if exists (select 1 from public.members where user_id = auth.uid()) then raise exception 'You are already in a team.'; end if;
+  perform public.tc_check_team(team_name);
+  if char_length(trim(coalesce(my_name, ''))) not between 2 and 30 then raise exception 'Your name needs 2 to 30 letters.'; end if;
+  if not exists (select 1 from public.super_admins) then
+    insert into public.super_admins (user_id) values (auth.uid());
+    perform public.tc_new_team(auth.uid(), my_name, team_name, town);
+    return;
+  end if;
+  if exists (select 1 from public.super_admins where user_id = auth.uid()) then
+    perform public.tc_new_team(auth.uid(), my_name, team_name, town);
+    return;
+  end if;
+  if (select count(*) from public.team_requests where status = 'waiting') >= 200 then raise exception 'Too many teams are waiting right now. Try again tomorrow.'; end if;
+  delete from public.team_requests where user_id = auth.uid();
+  insert into public.team_requests (user_id, team_name, town, person, contact) values (auth.uid(), trim(team_name), trim(coalesce(town, '')), trim(my_name), trim(coalesce(contact, '')));
+  insert into public.notices (user_id, title, body) select user_id, 'New team request: ' || trim(team_name), trim(my_name) || ' wants to start a team. Open the app to approve it.' from public.super_admins;
+end $$;
+
+-- For apps that have not been updated yet.
+create or replace function public.create_team(team_name text, my_name text) returns void
+language sql security definer set search_path = '' as $$ select public.request_team(team_name, my_name, '', '') $$;
+
+create or replace function public.cancel_request() returns void
+language sql security definer set search_path = '' as $$ delete from public.team_requests where user_id = auth.uid() $$;
+
+create or replace function public.decide_request(rid uuid, approve boolean, why text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare boss uuid := public.tc_boss(); q public.team_requests;
+begin
+  select * into q from public.team_requests where id = rid and status = 'waiting' for update;
+  if q.id is null then raise exception 'This request was already answered or taken back.'; end if;
+  if approve then
+    if exists (select 1 from public.members where user_id = q.user_id) then raise exception '% has joined another team in the meantime.', q.person; end if;
+    perform public.tc_new_team(q.user_id, q.person, q.team_name, q.town);
+    update public.team_requests set status = 'approved' where id = rid;
+    insert into public.notices (user_id, title, body) values (q.user_id, q.team_name || ' is approved', 'You are the admin. Open the app to set up your team.');
+  else
+    update public.team_requests set status = 'rejected', reason = left(trim(coalesce(why, '')), 200) where id = rid;
+    insert into public.notices (user_id, title, body) values (q.user_id, q.team_name || ' was not approved', coalesce(nullif(left(trim(why), 200), ''), 'Open the app for details.'));
+  end if;
+end $$;
+
+-- The app admin gives a team a new admin, for example when the old one lost their phone.
+create or replace function public.make_admin(member uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare boss uuid := public.tc_boss(); m public.members;
+begin
+  update public.members set role = 'admin' where id = member returning * into m;
+  if m.id is null then raise exception 'That person is not in the team any more.'; end if;
+  insert into public.notices (user_id, title, body) select m.user_id, 'You are now the admin of ' || name, 'Open the app to manage your team.' from public.teams where id = m.team_id and m.user_id <> boss;
+end $$;
+
+-- Everything one phone needs: its team, its own request, and the app admin's lists.
+create or replace function public.home() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then return null; end if;
+  return jsonb_build_object('state', public.state(),
+    'request', (select jsonb_build_object('team', team_name, 'status', status, 'reason', reason, 'at', created_at) from public.team_requests
+                where user_id = auth.uid() and status <> 'approved' order by created_at desc limit 1),
+    'boss', case when exists (select 1 from public.super_admins where user_id = auth.uid()) then jsonb_build_object(
+      'requests', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'team', team_name, 'town', town, 'person', person, 'contact', contact, 'at', created_at) order by created_at)
+                   from public.team_requests where status = 'waiting'), '[]'::jsonb),
+      'teams', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'town', t.town, 'at', t.created_at,
+                    'matches', (select count(*) from public.matches where team_id = t.id and not cancelled),
+                    'members', (select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'role', p.role) order by p.role, lower(p.name)) from public.members p where p.team_id = t.id)) order by t.created_at)
+                   from public.teams t), '[]'::jsonb)) end);
+end $$;
+
+-- ---------- joining ----------
 create or replace function public.join_team(team_code text, my_name text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare tid uuid;
@@ -201,6 +336,7 @@ begin
     raise exception 'That name is already in the team. Add your initial, or ask the captain to remove the old one.';
   end if;
   insert into public.members (team_id, user_id, name) values (tid, auth.uid(), trim(my_name));
+  delete from public.team_requests where user_id = auth.uid() and status <> 'approved';
 end $$;
 
 -- ---------- matches: helpers ----------
@@ -225,7 +361,7 @@ create or replace function public.tc_scoring(mid uuid) returns public.matches
 language plpgsql stable security definer set search_path = '' as $$
 declare me public.members := public.tc_me(); x public.matches := public.tc_match(mid, me);
 begin
-  if me.role <> 'admin' and x.scorer is distinct from me.id then raise exception 'Only a captain or the scorer can do this.'; end if;
+  if me.role = 'player' and x.scorer is distinct from me.id then raise exception 'Only a captain or a scorer can do this.'; end if;
   if x.cancelled then raise exception 'This match is cancelled.'; end if;
   return x;
 end $$;
@@ -265,12 +401,12 @@ begin
   select * into t from public.teams where id = m.team_id;
   return jsonb_build_object(
     'me', jsonb_build_object('id', m.id, 'name', m.name, 'role', m.role),
-    'team', jsonb_build_object('name', t.name, 'code', t.code, 'color', t.color),
+    'team', jsonb_build_object('name', t.name, 'code', t.code, 'color', t.color, 'town', t.town, 'ground', t.ground, 'about', t.about),
     'record', (select jsonb_build_object('won', count(*) filter (where result = 'won'), 'lost', count(*) filter (where result = 'lost'),
                  'tied', count(*) filter (where result = 'tied')) from public.matches where team_id = m.team_id and not cancelled),
     'members', (select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'role', p.role, 'shirt', p.shirt, 'skill', p.skill,
                   -- matches already played since this player joined, how many they said In to, and how often they were picked
-                  'matches', g.n, 'in', g.said_in, 'picked', g.picked, 'runs', b.runs, 'wickets', b.wickets) order by p.role, lower(p.name))
+                  'matches', g.n, 'in', g.said_in, 'picked', g.picked, 'runs', b.runs, 'wickets', b.wickets) order by array_position(array['admin', 'captain', 'scorer', 'player'], p.role), lower(p.name))
                 from public.members p cross join lateral (
                   select count(*) n, count(*) filter (where p.id::text = any (x.xi) or exists (
                       select 1 from public.questions q join public.answers a on a.question_id = q.id
@@ -289,9 +425,14 @@ begin
         'xi', x.xi, 'names', x.names, 'cap', x.cap, 'keeper', x.keeper, 'scorer', x.scorer, 'tossUs', x.toss_us, 'tossBat', x.toss_bat,
         'closed', x.closed, 'result', x.result, 'score', x.score, 'potm', x.potm,
         'qid', (select id from public.questions where match_id = x.id and kind = 'match' order by created_at desc limit 1),
-        'innings', coalesce((select jsonb_agg(jsonb_build_object('runs', i.runs, 'wkts', i.wkts, 'balls', i.legal) order by i.inn) from (
-            select inn, sum(r + xr) runs, count(w) wkts, count(*) filter (where x is null or x not in ('wd', 'nb')) legal
-            from public.balls where match_id = x.id group by inn) i), '[]'::jsonb)) order by x.starts_at desc nulls last)
+        'totals', x.totals,
+        -- a total typed in counts before the balls
+        'innings', coalesce((select jsonb_agg(jsonb_build_object('runs', coalesce((x.totals->k.i::text->>'r')::int, i.runs), 'wkts', coalesce((x.totals->k.i::text->>'w')::int, i.wkts),
+              'balls', coalesce((x.totals->k.i::text->>'b')::int, i.legal)) order by k.i)
+          from (values (1), (2)) k(i) left join (
+            select inn, sum(r + xr) runs, count(w) wkts, count(*) filter (where z.x is null or z.x not in ('wd', 'nb')) legal
+            from public.balls z where match_id = x.id group by inn) i on i.inn = k.i
+          where i.inn is not null or x.totals ? k.i::text), '[]'::jsonb)) order by x.starts_at desc nulls last)
       from (select * from public.matches where team_id = m.team_id order by starts_at desc nulls last limit 80) x), '[]'::jsonb),
     'questions', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -307,9 +448,9 @@ begin
         'mine', (select choice from public.answers where question_id = q.id and member_id = m.id),
         'answered', (select count(*) from public.answers where question_id = q.id),
         -- money answers are private: players only see their own
-        'answers', case when m.role = 'admin' or q.kind <> 'money' then coalesce(
+        'answers', case when m.role in ('admin', 'captain') or q.kind <> 'money' then coalesce(
           (select jsonb_object_agg(member_id, choice) from public.answers where question_id = q.id), '{}'::jsonb) end,
-        'notes', case when m.role = 'admin' or q.kind <> 'money' then coalesce(
+        'notes', case when m.role in ('admin', 'captain') or q.kind <> 'money' then coalesce(
           (select jsonb_object_agg(member_id, note) from public.answers where question_id = q.id and note <> ''), '{}'::jsonb) else '{}'::jsonb end
       ) order by q.created_at desc)
       from (select * from public.questions where team_id = m.team_id order by created_at desc limit 80) q
@@ -320,7 +461,7 @@ end $$;
 create or replace function public.ask(kind text, title text, detail text, options text[], closes_at timestamptz, remind int,
   starts_at timestamptz default null, place text default '', match_id uuid default null) returns uuid
 language plpgsql security definer set search_path = '' as $$
-declare m public.members := public.tc_admin(); qid uuid; o text; mid uuid := ask.match_id;
+declare m public.members := public.tc_captain(); qid uuid; o text; mid uuid := ask.match_id;
 begin
   if closes_at is not null and closes_at <= now() then raise exception 'The answer-by time is already over.'; end if;
   if starts_at is not null and starts_at <= now() then raise exception 'The match time is already over.'; end if;
@@ -364,7 +505,7 @@ end $$;
 -- spec: format, name, opponent, overs, side, place, detail, round, starts (one time for each match), ask, unsure, remind, series
 create or replace function public.create_match(spec jsonb) returns uuid
 language plpgsql security definer set search_path = '' as $$
-declare me public.members := public.tc_admin(); sid uuid := nullif(spec->>'series', '')::uuid; fmt text := coalesce(spec->>'format', 'single');
+declare me public.members := public.tc_captain(); sid uuid := nullif(spec->>'series', '')::uuid; fmt text := coalesce(spec->>'format', 'single');
   want int; first_id uuid; t text; i int; x public.matches;
 begin
   want := case fmt when 'bo3' then 3 when 'bo5' then 5 when 'single' then 1 when 'tournament' then 1 end;
@@ -394,7 +535,7 @@ end $$;
 
 create or replace function public.ask_match(mid uuid, unsure boolean, remind int) returns void
 language plpgsql security definer set search_path = '' as $$
-declare me public.members := public.tc_admin(); x public.matches := public.tc_match(mid, me);
+declare me public.members := public.tc_captain(); x public.matches := public.tc_match(mid, me);
 begin
   if x.cancelled then raise exception 'This match is cancelled.'; end if;
   if exists (select 1 from public.questions where match_id = mid and kind = 'match') then raise exception 'The team was already asked.'; end if;
@@ -404,12 +545,12 @@ end $$;
 -- again: clears every answer and the playing XI, and asks the whole team from the start. Otherwise they get an update.
 create or replace function public.change_match(mid uuid, spec jsonb, again boolean) returns void
 language plpgsql security definer set search_path = '' as $$
-declare me public.members := public.tc_admin(); x public.matches := public.tc_match(mid, me); old public.matches := x; q public.questions; t timestamptz := (spec->>'starts')::timestamptz;
+declare me public.members := public.tc_captain(); x public.matches := public.tc_match(mid, me); old public.matches := x; q public.questions; t timestamptz := (spec->>'starts')::timestamptz;
 begin
   if x.cancelled or x.result is not null then raise exception 'This match is over.'; end if;
   if t is null or t <= now() then raise exception 'The match time is already over.'; end if;
   if char_length(trim(coalesce(spec->>'opponent', ''))) not between 1 and 90 then raise exception 'Enter the other team''s name.'; end if;
-  if exists (select 1 from public.balls where match_id = mid) then raise exception 'Scoring has started, so the match cannot change now.'; end if;
+  if x.totals <> '{}' or exists (select 1 from public.balls where match_id = mid) then raise exception 'Scoring has started, so the match cannot change now.'; end if;
   update public.matches set opponent = trim(spec->>'opponent'), starts_at = t, place = trim(coalesce(spec->>'place', '')), detail = trim(coalesce(spec->>'detail', '')),
     overs = coalesce((spec->>'overs')::int, overs), side = coalesce((spec->>'side')::int, side), round = coalesce(left(trim(spec->>'round'), 30), round),
     xi = case when again then null else xi end where id = mid returning * into x;
@@ -427,7 +568,7 @@ end $$;
 
 create or replace function public.drop_match(mid uuid) returns void
 language plpgsql security definer set search_path = '' as $$
-declare me public.members := public.tc_admin(); x public.matches := public.tc_match(mid, me);
+declare me public.members := public.tc_captain(); x public.matches := public.tc_match(mid, me);
 begin
   if x.cancelled then raise exception 'This match is already cancelled.'; end if;
   if x.result is not null then raise exception 'This match is over.'; end if;
@@ -439,7 +580,7 @@ end $$;
 -- ---------- matches: playing XI, toss, scoring, result ----------
 create or replace function public.set_xi(mid uuid, players text[], captain text, wk text, tell boolean) returns void
 language plpgsql security definer set search_path = '' as $$
-declare me public.members := public.tc_admin(); x public.matches := public.tc_match(mid, me); i text; who jsonb := '{}'; nm text; line text := '';
+declare me public.members := public.tc_captain(); x public.matches := public.tc_match(mid, me); i text; who jsonb := '{}'; nm text; line text := '';
 begin
   if x.cancelled then raise exception 'This match is cancelled.'; end if;
   if coalesce(cardinality(players), 0) not between 1 and 15 then raise exception 'Pick 1 to 15 players.'; end if;
@@ -465,7 +606,7 @@ end $$;
 
 create or replace function public.set_scorer(mid uuid, member uuid) returns void
 language plpgsql security definer set search_path = '' as $$
-declare me public.members := public.tc_admin(); x public.matches := public.tc_match(mid, me);
+declare me public.members := public.tc_captain(); x public.matches := public.tc_match(mid, me);
 begin
   if member is not null and not exists (select 1 from public.members where id = member and team_id = me.team_id) then raise exception 'That player is not in the team.'; end if;
   update public.matches set scorer = member where id = x.id;
@@ -476,7 +617,7 @@ language plpgsql security definer set search_path = '' as $$
 declare x public.matches := public.tc_scoring(mid);
 begin
   if us is null or bat is null then raise exception 'Say who won the toss and what they chose.'; end if;
-  if exists (select 1 from public.balls where match_id = mid) then raise exception 'Scoring has started, so the toss cannot change now.'; end if;
+  if x.totals <> '{}' or exists (select 1 from public.balls where match_id = mid) then raise exception 'Scoring has started, so the toss cannot change now.'; end if;
   update public.matches set toss_us = us, toss_bat = bat where id = x.id;
 end $$;
 
@@ -487,6 +628,7 @@ declare me public.members := public.tc_me(); x public.matches := public.tc_scori
 begin
   if x.toss_us is null then raise exception 'Do the toss first.'; end if;
   if x.result is not null then raise exception 'This match is over.'; end if;
+  if x.totals ? inn::text then raise exception 'This innings was entered as a total.'; end if;
   z.r := coalesce((ball->>'r')::int, 0); z.xr := coalesce((ball->>'xr')::int, 0); z.x := ball->>'x'; z.w := ball->>'w';
   if z.r not between 0 and 7 or z.xr not between 0 and 8 or z.x not in ('wd', 'nb', 'b', 'lb')
     or z.w not in ('bowled', 'caught', 'lbw', 'run out', 'stumped', 'hit wicket') then raise exception 'That ball does not look right.'; end if;
@@ -516,6 +658,39 @@ begin
   delete from public.balls y where y.match_id = mid and y.inn = undo_ball.inn and y.seq = undo_ball.seq;
 end $$;
 
+-- One innings as a single total, when nobody scores ball by ball, or stops halfway. Null runs takes the total away again.
+create or replace function public.set_total(mid uuid, inn int, runs int, wkts int, legal int) returns void
+language plpgsql security definer set search_path = '' as $$
+declare x public.matches := public.tc_scoring(mid);
+begin
+  if x.result is not null then raise exception 'This match is over.'; end if;
+  if inn not in (1, 2) then raise exception 'Pick an innings.'; end if;
+  if x.toss_us is null then raise exception 'Say who batted first.'; end if;
+  if inn = 1 and (x.totals ? '2' or exists (select 1 from public.balls y where y.match_id = mid and y.inn = 2)) and runs is null then
+    raise exception 'The second innings has started, so the first one has to stay.';
+  end if;
+  if runs is null then update public.matches set totals = totals - inn::text where id = mid; return; end if;
+  if runs not between 0 and 999 then raise exception 'Check the runs.'; end if;
+  if wkts is null or wkts not between 0 and x.side - 1 then raise exception 'With % a side, wickets go from 0 to %.', x.side, x.side - 1; end if;
+  if legal is null or legal not between 0 and x.overs * 6 then raise exception 'This is a % over match. Check the overs.', x.overs; end if;
+  update public.matches set totals = totals || jsonb_build_object(inn::text, jsonb_build_object('r', runs, 'w', wkts, 'b', legal)) where id = mid;
+end $$;
+
+create or replace function public.finish_match(mid uuid, result text, score text, best text, tell boolean default false) returns void
+language plpgsql security definer set search_path = '' as $$
+declare me public.members := public.tc_me(); x public.matches := public.tc_scoring(mid);
+begin
+  if finish_match.result is not null and finish_match.result not in ('won', 'lost', 'tied', 'off') then raise exception 'Pick a result.'; end if;
+  if char_length(finish_match.score) > 80 then raise exception 'Keep the score under 80 letters.'; end if;
+  if x.starts_at > now() and x.totals = '{}' and not exists (select 1 from public.balls where match_id = mid) then raise exception 'You can add the result once the match has started.'; end if;
+  update public.matches m set result = finish_match.result, score = trim(coalesce(finish_match.score, '')), potm = best where m.id = mid;
+  update public.questions set closed = true where match_id = mid and kind = 'match';
+  if tell and finish_match.result is not null then
+    perform public.tc_tell(me, case finish_match.result when 'won' then 'We won! ' when 'lost' then 'We lost. ' when 'tied' then 'It''s a tie. ' else 'No result. ' end || public.tc_match_title(x),
+      trim(coalesce(finish_match.score, '')) || case when best is not null then '. Player of the match: ' || coalesce((select name from public.members where id::text = best), regexp_replace(best, '^[go]:', '')) else '' end, mid);
+  end if;
+end $$;
+
 -- 1: the first innings is over early. 2: both are. 0: carry on after all.
 create or replace function public.close_innings(mid uuid, done int) returns void
 language plpgsql security definer set search_path = '' as $$
@@ -523,17 +698,6 @@ declare x public.matches := public.tc_scoring(mid);
 begin
   if done not between 0 and 2 or x.result is not null then raise exception 'This match is over.'; end if;
   update public.matches set closed = done where id = mid;
-end $$;
-
-create or replace function public.finish_match(mid uuid, result text, score text, best text) returns void
-language plpgsql security definer set search_path = '' as $$
-declare x public.matches := public.tc_scoring(mid);
-begin
-  if finish_match.result is not null and finish_match.result not in ('won', 'lost', 'tied', 'off') then raise exception 'Pick a result.'; end if;
-  if char_length(finish_match.score) > 80 then raise exception 'Keep the score under 80 letters.'; end if;
-  if x.starts_at > now() and not exists (select 1 from public.balls where match_id = mid) then raise exception 'You can add the result once the match has started.'; end if;
-  update public.matches m set result = finish_match.result, score = trim(coalesce(finish_match.score, '')), potm = best where m.id = mid;
-  update public.questions set closed = true where match_id = mid and kind = 'match';
 end $$;
 
 create or replace function public.live(mid uuid) returns jsonb
@@ -561,7 +725,7 @@ $$;
 -- For a player who phoned the captain instead.
 create or replace function public.answer_for(qid uuid, member uuid, pick int) returns void
 language plpgsql security definer set search_path = '' as $$
-declare m public.members := public.tc_admin(); q public.questions;
+declare m public.members := public.tc_captain(); q public.questions;
 begin
   select * into q from public.questions where id = qid and team_id = m.team_id;
   if q.id is null or not public.tc_open(q) then raise exception 'This question is closed.'; end if;
@@ -573,14 +737,14 @@ end $$;
 
 create or replace function public.close_question(qid uuid) returns void
 language plpgsql security definer set search_path = '' as $$
-declare m public.members := public.tc_admin();
+declare m public.members := public.tc_captain();
 begin
   update public.questions set closed = true where id = qid and team_id = m.team_id;
 end $$;
 
 create or replace function public.remind_now(qid uuid) returns void
 language plpgsql security definer set search_path = '' as $$
-declare m public.members := public.tc_admin();
+declare m public.members := public.tc_captain();
 begin
   update public.questions set last_sent_at = null
   where id = qid and team_id = m.team_id and (last_sent_at is null or last_sent_at < now() - interval '1 minute');
@@ -588,12 +752,29 @@ begin
 end $$;
 
 -- ---------- managing the team ----------
+-- One captain at a time, and up to two scorers.
 create or replace function public.set_role(member uuid, new_role text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare m public.members := public.tc_admin();
 begin
   if member = m.id then raise exception 'You cannot change your own role.'; end if;
-  update public.members set role = new_role where id = member and team_id = m.team_id;
+  if new_role not in ('admin', 'captain', 'scorer', 'player') then raise exception 'Pick a role.'; end if;
+  if not exists (select 1 from public.members where id = member and team_id = m.team_id) then raise exception 'That player is not in the team.'; end if;
+  perform 1 from public.teams where id = m.team_id for update;  -- two admins at once cannot make three scorers
+  if new_role = 'scorer' and (select count(*) from public.members where team_id = m.team_id and role = 'scorer' and id <> member) >= 2 then
+    raise exception 'You already have two scorers. Make one of them a player first.';
+  end if;
+  if new_role = 'captain' then update public.members set role = 'player' where team_id = m.team_id and role = 'captain' and id <> member; end if;
+  update public.members set role = new_role where id = member;
+end $$;
+
+create or replace function public.save_team(team_name text, town text, ground text, about text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := public.tc_admin();
+begin
+  perform public.tc_check_team(team_name);
+  if char_length(town) > 60 or char_length(ground) > 80 or char_length(about) > 200 then raise exception 'One of the details is too long.'; end if;
+  update public.teams t set name = trim(team_name), town = trim(save_team.town), ground = trim(save_team.ground), about = trim(save_team.about) where t.id = m.team_id;
 end $$;
 
 create or replace function public.remove_member(member uuid) returns void
@@ -647,7 +828,7 @@ language plpgsql security definer set search_path = '' as $$
 declare m public.members := public.tc_me();
 begin
   if m.role = 'admin' and not exists (select 1 from public.members where team_id = m.team_id and id <> m.id and role = 'admin') then
-    raise exception 'You are the only captain. Make someone else a captain first.';
+    raise exception 'You are the only admin. Make someone else an admin first.';
   end if;
   delete from public.members where id = m.id;
 end $$;
@@ -659,15 +840,15 @@ begin
   update public.teams set code = public.tc_code() where id = m.team_id;
 end $$;
 
--- ---------- notifications ----------
 create or replace function public.register_device(kind text, token text, sub jsonb) returns void
 language plpgsql security definer set search_path = '' as $$
-declare m public.members := public.tc_me();
 begin
+  if auth.uid() is null then raise exception 'Not signed in.'; end if;
   if kind = 'web' and token !~ '^https://' then raise exception 'Bad push address.'; end if;
-  insert into public.devices (token, member_id, kind, sub) values (register_device.token, m.id, register_device.kind, register_device.sub)
+  insert into public.devices (token, member_id, user_id, kind, sub)
+  values (register_device.token, (select id from public.members where user_id = auth.uid()), auth.uid(), register_device.kind, register_device.sub)
   on conflict on constraint devices_pkey do update
-    set member_id = excluded.member_id, kind = excluded.kind, sub = excluded.sub, seen_at = now();
+    set member_id = excluded.member_id, user_id = excluded.user_id, kind = excluded.kind, sub = excluded.sub, seen_at = now();
 end $$;
 
 -- Picks every question that is due a push and marks it sent, so two callers never send twice.
@@ -701,9 +882,13 @@ begin
     'devices', coalesce((
       select jsonb_agg(jsonb_build_object('token', d.token, 'kind', d.kind, 'sub', d.sub))
       from public.devices d join public.members c on c.id = d.member_id
-      where c.role = 'admin' and c.id <> g.about
+      where c.role in ('admin', 'captain') and c.id <> g.about
         and c.team_id = (select team_id from public.members where id = g.about)
     ), '[]'::jsonb))), '[]'::jsonb) into out from gone g;
+  with gone as (delete from public.notices where id is not null returning *)
+  select out || coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'kind', 'info', 'title', g.title, 'detail', g.body, 'options', '[]'::jsonb, 'again', false,
+    'devices', coalesce((select jsonb_agg(jsonb_build_object('token', d.token, 'kind', d.kind, 'sub', d.sub)) from public.devices d where d.user_id = g.user_id), '[]'::jsonb))), '[]'::jsonb)
+  into out from gone g;
   return out;
 end $$;
 
@@ -714,7 +899,7 @@ $$;
 
 -- ---------- who may call what ----------
 revoke execute on function
-  public.tc_me(), public.tc_admin(), public.tc_tell(public.members, text, text, uuid), public.tc_match_title(public.matches), public.tc_match(uuid, public.members),
+  public.tc_me(), public.tc_admin(), public.tc_captain(), public.tc_boss(), public.tc_check_team(text), public.tc_new_team(uuid, text, text, text), public.tc_tell(public.members, text, text, uuid), public.tc_match_title(public.matches), public.tc_match(uuid, public.members),
   public.tc_scoring(uuid), public.tc_ask_match(public.members, public.matches, boolean, int), public.tc_when(timestamptz, text), public.tc_mid(uuid), public.tc_code(), public.tc_open(public.questions), public.state(),
   public.create_team(text, text), public.join_team(text, text),
   public.ask(text, text, text, text[], timestamptz, int, timestamptz, text, uuid), public.answer_for(uuid, uuid, int),
@@ -722,7 +907,9 @@ revoke execute on function
   public.create_match(jsonb), public.ask_match(uuid, boolean, int), public.change_match(uuid, jsonb, boolean), public.drop_match(uuid),
   public.set_xi(uuid, text[], text, text, boolean), public.set_scorer(uuid, uuid), public.set_toss(uuid, boolean, boolean),
   public.add_ball(uuid, int, int, jsonb), public.undo_ball(uuid, int, int), public.close_innings(uuid, int),
-  public.finish_match(uuid, text, text, text), public.live(uuid),
+  public.finish_match(uuid, text, text, text, boolean), public.set_total(uuid, int, int, int, int), public.live(uuid),
+  public.home(), public.request_team(text, text, text, text), public.cancel_request(), public.decide_request(uuid, boolean, text), public.make_admin(uuid),
+  public.save_team(text, text, text, text),
   public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.set_result(uuid, text, text),
   public.edit_match(uuid, text, text, timestamptz, text, boolean),
   public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.remove_member(uuid),
@@ -735,7 +922,9 @@ grant execute on function
   public.create_match(jsonb), public.ask_match(uuid, boolean, int), public.change_match(uuid, jsonb, boolean), public.drop_match(uuid),
   public.set_xi(uuid, text[], text, text, boolean), public.set_scorer(uuid, uuid), public.set_toss(uuid, boolean, boolean),
   public.add_ball(uuid, int, int, jsonb), public.undo_ball(uuid, int, int), public.close_innings(uuid, int),
-  public.finish_match(uuid, text, text, text), public.live(uuid),
+  public.finish_match(uuid, text, text, text, boolean), public.set_total(uuid, int, int, int, int), public.live(uuid),
+  public.home(), public.request_team(text, text, text, text), public.cancel_request(), public.decide_request(uuid, boolean, text), public.make_admin(uuid),
+  public.save_team(text, text, text, text),
   public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.set_result(uuid, text, text),
   public.edit_match(uuid, text, text, timestamptz, text, boolean),
   public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.remove_member(uuid),

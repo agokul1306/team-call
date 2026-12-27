@@ -26,6 +26,12 @@ const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLoca
 export const when = (iso: string) => fmt(iso, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 export const time = (iso: string) => fmt(iso, { hour: "numeric", minute: "2-digit" });
 export const future = (iso: string | null) => !!iso && +new Date(iso) > Date.now();
+export const ROLE = { admin: "Admin", captain: "Captain", scorer: "Scorer", player: "Player" } as const;
+export const isAdmin = (s: State) => s.me.role === "admin";
+/** Admin and captain run matches and alerts. */
+export const runs = (s: State) => s.me.role === "admin" || s.me.role === "captain";
+/** They and the scorers do the toss, the score and the result. */
+export const scores = (s: State, m?: Match) => s.me.role !== "player" || m?.scorer === s.me.id;
 export type Stage = "cancelled" | "done" | "live" | "next" | "late";
 /** late: it should have started, but there is no toss, score or result yet. */
 export const stage = (m: Match): Stage => m.cancelled ? "cancelled" : m.result ? "done" : m.innings.length > 0 || m.tossUs !== null ? "live" : !m.startsAt || future(m.startsAt) ? "next" : "late";
@@ -43,6 +49,7 @@ export function countdown(iso: string) {
   const days = Math.round((new Date(iso).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
   return days === 0 ? `Today, in ${Math.round(min / 60)} h` : days === 1 ? "Tomorrow" : `In ${days} days`;
 }
+export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 export const msg = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
 export const go = (hash = "") => { location.hash = hash; };
 export const wa = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
@@ -78,7 +85,7 @@ export function Ticket({ m, s, hero }: { m: Match; s: State; hero?: boolean }) {
     <div className="fixture">{m.startsAt && <DateBlock iso={m.startsAt} />}<div>{series && <small>{series.name}</small>}<h2>{m.title}</h2>
       {m.startsAt && <p>{time(m.startsAt)}{m.place && `, ${m.place}`}. {m.overs} overs</p>}
       {st === "live" ? <Badge m={m} /> : m.startsAt && <strong>{countdown(m.startsAt)}</strong>}</div></div>
-    <div className="stub">{m.innings.length ? <ScoreLine m={m} s={s} /> : q ? <><Tally q={q} total={s.members.length} />{q.mine !== null && <p className="mine">You: <b>{q.options[q.mine]}</b></p>}</> : <p>{s.me.role === "admin" ? "The team has not been asked yet." : "The captain has not asked who is in yet."}</p>}</div>
+    <div className="stub">{m.innings.length ? <ScoreLine m={m} s={s} /> : q ? <><Tally q={q} total={s.members.length} />{q.mine !== null && <p className="mine">You: <b>{q.options[q.mine]}</b></p>}</> : <p>{runs(s) ? "The team has not been asked yet." : "The captain has not asked who is in yet."}</p>}</div>
   </a>;
 }
 export function Row({ q, s }: { q: Question; s: State }) {

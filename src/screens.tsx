@@ -2,8 +2,8 @@ import { useState } from "react";
 import { APK_URL, APP_NAME } from "./config";
 import { getLook, setLook, type Look } from "./look";
 import { isAndroidApp, isDemo, ring, stopRing, testAlert } from "./phone";
-import type { Backend, Color, Member, Question, Skill, State } from "./types";
-import { byStart, COLORS, current, I, MatchRow, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
+import type { Backend, Boss, Color, Member, Question, Role, Skill, State } from "./types";
+import { byStart, COLORS, current, go, Head, I, isAdmin, MatchRow, plural, ROLE, runs, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
 
 type P = { s: State; backend: Backend; act: Act };
 
@@ -11,7 +11,7 @@ export function Matches({ s }: { s: State }) {
   const next = s.matches.filter(current).sort(byStart), past = s.matches.filter((m) => !current(m)), { won, lost, tied } = s.record;
   return <><header className="top"><h1>Matches</h1></header><div className="page">
     <dl className="board"><div><dt>Won</dt><dd>{won}</dd></div><div><dt>Lost</dt><dd>{lost}</dd></div><div><dt>Tied</dt><dd>{tied}</dd></div></dl>
-    {s.me.role === "admin" && <a className="main" href="#new"><I n="plus" />Create a match</a>}
+    {runs(s) && <a className="main" href="#new"><I n="plus" />Create a match</a>}
     {s.series.length > 0 && <section><h3>Series and tournaments</h3><div className="rows">{s.series.map((x) => { const l = s.matches.filter((m) => m.seriesId === x.id); return <a key={x.id} className="row" href={`#series-${x.id}`}><span className="chip other"><I n="list" /></span><span><b>{x.name}</b><small>{l.filter((m) => m.result === "won").length} won, {l.filter((m) => m.result === "lost").length} lost, {l.filter((m) => !m.result && !m.cancelled).length} to play</small></span><I n="next" /></a>; })}</div></section>}
     <section><h3>Coming up</h3>{next.length ? next.map((m) => <Ticket key={m.id} m={m} s={s} />) : <p>No match planned yet.</p>}</section>
     {past.length > 0 && <section><h3>Played</h3><div className="rows">{past.map((m) => <MatchRow key={m.id} m={m} />)}</div></section>}
@@ -27,30 +27,46 @@ export function AnswerFor({ q, s, send }: { q: Question; s: State; send: (member
 
 export function Team({ s, backend, act }: P) {
   const { note, run } = useDo(act);
-  const admin = s.me.role === "admin";
+  const admin = isAdmin(s), t = s.team;
   const link = !isDemo && APK_URL ? `\nAndroid: ${APK_URL}\niPhone (open in Safari): ${APK_URL.replace(/^https:\/\/github\.com\/([^/]+)\/([^/]+).*/, "https://$1.github.io/$2/")}` : "";
-  const line = (m: Member) => <><Shirt m={m} /><span>{m.name}{m.id === s.me.id && " (you)"}<small>{[m.role === "admin" && "Captain", m.skill, m.runs > 0 && `${m.runs} runs`, m.wickets > 0 && `${m.wickets} wickets`].filter(Boolean).join(", ")}</small></span>
+  const of = (r: Role) => s.members.filter((m) => m.role === r).map((m) => m.name).join(", ");
+  const line = (m: Member) => <><Shirt m={m} /><span>{m.name}{m.id === s.me.id && " (you)"}<small>{[m.role !== "player" && ROLE[m.role], m.skill, m.runs > 0 && plural(m.runs, "run"), m.wickets > 0 && plural(m.wickets, "wicket")].filter(Boolean).join(", ")}</small></span>
     {m.matches > 0 && <span className="avail">{m.in}/{m.matches}<i style={{ width: `${(m.in / m.matches) * 100}%` }} /></span>}</>;
-  return <><header className="top"><h1>{s.team.name}</h1></header><div className="page">
-    <section className="code"><p>Team code</p><strong>{s.team.code}</strong>
-      <div className="acts"><a className="btn" target="_blank" rel="noreferrer" href={wa(`Join the ${s.team.name} app.${link}\nTeam code: ${s.team.code}`)}>Invite on WhatsApp</a>
+  const role = (m: Member, r: Role) => { const was = s.members.find((x) => x.role === "captain"); void run(backend.setRole(m.id, r), r === "captain" && was && was.id !== m.id ? `${m.name} is the captain now. ${was.name} is a player again.` : `${m.name} is now ${r === "admin" ? "an admin" : `a ${r}`}.`); };
+  return <><header className="top"><h1>{t.name}</h1>{admin && <a href="#team-edit">Edit</a>}</header><div className="page">
+    {(t.town || t.ground || t.about) && <section className="about">{t.about && <p>{t.about}</p>}{t.town && <p><I n="pin" />{t.town}</p>}{t.ground && <p><I n="home" />Home ground: {t.ground}</p>}</section>}
+    <dl className="crew"><div><dt>Admin</dt><dd>{of("admin")}</dd></div><div><dt>Captain</dt><dd>{of("captain") || "Not chosen"}</dd></div><div><dt>Scorers</dt><dd>{of("scorer") || "Not chosen"}</dd></div></dl>
+    <section className="code"><p>Team code</p><strong>{t.code}</strong>
+      <div className="acts"><a className="btn" target="_blank" rel="noreferrer" href={wa(`Join the ${t.name} team in the ${APP_NAME} app.${link}\nTeam code: ${t.code}`)}>Invite on WhatsApp</a>
         {admin && <button className="btn" onClick={() => run(backend.newCode(), "New code made. The old one no longer works.")}>Change code</button>}</div></section>
     {note}
-    <section><h3>{s.members.length} {s.members.length === 1 ? "player" : "players"}</h3>{s.members.some((m) => m.matches > 0) && <p><small>The bar shows how many matches each player said In to.</small></p>}
-      {admin && s.members.length > 1 && <p><small>Tap a player to make them captain or remove them.</small></p>}
+    <section><h3>{s.members.length} {s.members.length === 1 ? "player" : "players"}</h3>
+      {admin && s.members.length > 1 && <p><small>Tap a player to give them a role or remove them. A captain runs matches and alerts. Scorers keep the score.</small></p>}
       <ul className="roster">{s.members.map((m) => <li key={m.id}>{admin && m.id !== s.me.id
-        ? <details><summary>{line(m)}</summary><div className="acts"><button className="btn" onClick={() => run(backend.setRole(m.id, m.role === "admin" ? "player" : "admin"))}>{m.role === "admin" ? "Make player" : "Make captain"}</button><Sure label="Remove" yes={`Remove ${m.name}`} no="Keep" run={() => run(backend.remove(m.id))} /></div></details>
+        ? <details><summary>{line(m)}</summary><Seg label={`Role of ${m.name}`} items={(["player", "scorer", "captain", "admin"] as Role[]).map((r) => [r, ROLE[r]])} value={m.role} pick={(r) => r !== m.role && role(m, r)} /><div className="acts"><Sure label="Remove from the team" yes={`Remove ${m.name}`} no="Keep" run={() => run(backend.remove(m.id))} /></div></details>
         : <div className="line">{line(m)}</div>}</li>)}</ul></section>
-    {admin && <section><h3>Team colour</h3><div className="colors" role="group" aria-label="Team colour">{(Object.keys(COLORS) as Color[]).map((c) => <button key={c} aria-label={c} aria-pressed={s.team.color === c} style={{ background: COLORS[c] }} onClick={() => run(backend.setColor(c))} />)}</div><p><small>Changes the app for the whole team.</small></p></section>}
   </div></>;
 }
 
-export function Me({ s, backend, act }: P) {
+export function TeamEdit({ s, backend, act }: P) {
+  const { note, run } = useDo(act);
+  const [t, set] = useState({ name: s.team.name, town: s.team.town, ground: s.team.ground, about: s.team.about }), up = (p: Partial<typeof t>) => set({ ...t, ...p });
+  return <><Head back="team">Team details</Head><form className="page" onSubmit={async (e) => { e.preventDefault(); if (await run(backend.saveTeam(t))) go("team"); }}>
+    <label>Team name<input id="team-name" required minLength={2} maxLength={40} value={t.name} onChange={(e) => up({ name: e.target.value })} /></label>
+    <label>Town (optional)<input id="team-town" maxLength={60} value={t.town} onChange={(e) => up({ town: e.target.value })} /></label>
+    <label>Home ground (optional)<input id="team-ground" maxLength={80} value={t.ground} onChange={(e) => up({ ground: e.target.value })} /></label>
+    <label>About the team (optional)<textarea id="team-about" rows={3} maxLength={200} value={t.about} onChange={(e) => up({ about: e.target.value })} /></label>
+    <div><p className="lab">Team colour</p><div className="colors" role="group" aria-label="Team colour">{(Object.keys(COLORS) as Color[]).map((c) => <button type="button" key={c} aria-label={c} aria-pressed={s.team.color === c} style={{ background: COLORS[c] }} onClick={() => run(backend.setColor(c), "Colour changed for the whole team.")} />)}</div></div>
+    {note}<button className="main">Save</button></form></>;
+}
+
+export function Me({ s, backend, act, boss }: P & { boss: Boss | null }) {
   const { note, run } = useDo(act);
   const me = s.members.find((m) => m.id === s.me.id)!;
   const [name, setName] = useState(me.name), [shirt, setShirt] = useState(me.shirt === null ? "" : String(me.shirt)), [skill, setSkill] = useState<Skill>(me.skill), [look, setL] = useState<Look>(getLook);
   const [playing, setPlaying] = useState(false);
-  return <><header className="top"><h1>{me.name}</h1></header><div className="page">
+  return <><header className="top"><div><h1>{me.name}</h1><p>{ROLE[me.role]}</p></div></header><div className="page">
+    {boss && <a className="nudge" href="#app"><b>App admin.</b> {boss.requests.length ? `${boss.requests.length} waiting for approval` : `${boss.teams.length} ${boss.teams.length === 1 ? "team" : "teams"}`}</a>}
     {me.matches + me.runs + me.wickets > 0 && <dl className="board"><div><dt>Played</dt><dd>{me.picked}</dd></div><div><dt>Runs</dt><dd>{me.runs}</dd></div><div><dt>Wickets</dt><dd>{me.wickets}</dd></div></dl>}
     <form onSubmit={(e) => { e.preventDefault(); void run(backend.saveMe(name, shirt === "" ? null : Number(shirt), skill), "Saved."); }}>
       <label>Your name<input id="me-name" required minLength={2} maxLength={30} value={name} onChange={(e) => setName(e.target.value)} /></label>
@@ -61,6 +77,6 @@ export function Me({ s, backend, act }: P) {
     <section><h3>Appearance</h3><Seg label="Appearance" items={[["auto", "Same as phone"], ["light", "Light"], ["dark", "Dark"]]} value={look} pick={(l) => { setL(l); setLook(l); }} /></section>
     {!isDemo && <section><h3>Alert sound</h3><button className="btn" onClick={() => { if (isAndroidApp) void testAlert(); else if (playing) stopRing(); else ring(); setPlaying(!playing); }}>{playing && !isAndroidApp ? "Stop the horn" : "Test the horn"}</button></section>}
     <Sure label="Leave the team" yes="Yes, leave the team" no="Stay" run={() => run(backend.leave())} />
-    <p><small>{APP_NAME}, version 3</small></p>
+    <p><small>{APP_NAME}, version 4</small></p>
   </div></>;
 }

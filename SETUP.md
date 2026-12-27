@@ -41,9 +41,20 @@ You need free accounts on **GitHub**, **Supabase** and **Firebase**, plus the `t
 6. Open the **Actions** tab and wait for both jobs to turn green. The APK is then under **Releases**, and the iPhone version is at `https://YOU.github.io/team-call/`.
 
 ## 5. Start your team
-1. Install the app on your own phone and choose **Create a team**. That makes you a captain.
-2. Open the **Team** tab, then tap **Invite on WhatsApp**.
-3. In the Team tab, tap a player to make one more person a captain. If you lose your phone, they can remove your old entry and make you captain again.
+1. Install the app on your own phone and choose **Start a team**. The first person to do this becomes the **app admin** and the admin of that team.
+2. Follow the "Set up your team" list on Home: details, invite, captain, up to two scorers, first match.
+3. New teams send a request. Approve them under **Me > App admin**.
+
+| Role | Can do |
+|---|---|
+| App admin | Approve new teams, give any team another admin |
+| Admin | Team details, members and roles, and everything a captain can do |
+| Captain | Create matches and alerts, playing XI, toss, score, result |
+| Scorer (two) | Toss, score, result |
+| Player | Answer, follow the score |
+
+If the app admin loses their phone: join a team from the new phone, then run this in the Supabase SQL Editor with your name in it:
+`insert into public.super_admins (user_id) select user_id from public.members where name = 'YOUR NAME' order by joined_at desc limit 1;`
 
 **Android players:** open the APK link, allow the install, join with the code, then tap Allow for each item in the yellow box.
 - If "Appear on top" is greyed out: long-press the app icon > App info > the three-dot menu > **Allow restricted settings**. Then try again.
@@ -54,9 +65,9 @@ You need free accounts on **GitHub**, **Supabase** and **Firebase**, plus the `t
 ## Good to know
 - A player can still leave the app by pressing Home. No normal app can prevent that. The question is there again when they come back.
 - Scoring keeps working without signal. Balls are saved on the scorer's phone and sent when signal returns. Use one scorer at a time.
-- When a player changes from In to Out, every captain gets a notification.
+- When a player changes from In to Out, the admin and the captain get a notification.
 - Reminders pause from 10 pm to 7 am India time. New questions go out at any hour.
-- Match answers are visible to the whole team. Collection answers are visible only to captains.
+- Match answers are visible to the whole team. Collection answers are visible only to the admin and the captain.
 - Supabase can pause a free project that isn't used. If the app stops loading, open the Supabase dashboard and press Restore.
 - Android is bringing in developer checks for apps installed outside the Play Store, worldwide from 2027. Google offers a free "limited distribution" account for up to 20 devices: https://developer.android.com/developer-verification
 - To change the app, edit the code and push. Players then install the new APK over the old one.
