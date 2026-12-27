@@ -8,7 +8,7 @@ export function DemoShell() {
   return (
     <div className="demo">
       <header>
-        <h1>Captain app demo</h1>
+        <h1>KAPTN app demo</h1>
         <p>Arun can't use the app until he answers. Vijay looks after the app and the team: he approves new teams, gives out roles, creates matches and scores them.</p>
         <div className="seg" role="group" aria-label="Whose phone">
           <button aria-pressed={who === "m1"} onClick={() => pick("m1")}>Arun's phone</button>

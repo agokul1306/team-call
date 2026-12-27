@@ -1,3 +1,4 @@
+import { APP_NAME } from "./config";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { overs } from "./engine";
 import type { Color, Kind, Match, Member, Question, State } from "./types";
@@ -20,7 +21,12 @@ export type Icon = keyof typeof PATHS;
 export const I = ({ n }: { n: Icon }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[n]} /></svg>;
 
 export const Ball = () => <svg className="ball" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="98" />
-  <g fill="none"><path className="seam" d="M62 9C104 62 104 138 62 191M84 3c42 58 42 136 0 194" /><path className="stitch" d="M50 14c42 54 42 118 0 172M97 1c42 60 42 138 0 198" /></g></svg>;
+  <g fill="none" strokeLinecap="round"><path d="M91 10v180M109 10v180M63 28h12M63 52h12M63 76h12M63 100h12M63 124h12M63 148h12M63 172h12M125 28h12M125 52h12M125 76h12M125 100h12M125 124h12M125 148h12M125 172h12" /></g></svg>;
+// The name as a logo: the ball is the round part of the "a".
+export const Logo = () => <svg className="logo" viewBox="0 -114 1134 428" role="img" aria-label={APP_NAME} fill="none" stroke="currentColor" strokeWidth="60" strokeLinecap="round" strokeLinejoin="round">
+  <mask id="logo-gap" maskUnits="userSpaceOnUse" x="-50" y="-200" width="1300" height="700"><path d="M-50-200h1300v700H-50z" fill="#fff" stroke="none" /><path d="M430 30V170M538 30V284" stroke="#000" strokeWidth="88" /></mask>
+  <path d="M30-84V170M166 30L104 92L182 170M430 30V170M538 30V284M822-38V112Q822 170 880 170H886M778 30H886M976 170V96A64 66 0 0 1 1104 96V170" />
+  <g mask="url(#logo-gap)"><circle cx="632" cy="100" r="70" /><circle className="dot" cx="336" cy="100" r="100" stroke="none" /><g transform="translate(320 100) rotate(28)" className="cut" strokeWidth="9"><path d="M-9-90V90M9-90V90M-37 -72h12M-37 -48h12M-37 -24h12M-37 0h12M-37 24h12M-37 48h12M-37 72h12M25 -72h12M25 -48h12M25 -24h12M25 0h12M25 24h12M25 48h12M25 72h12" /></g></g></svg>;
 
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString("en-IN", o);
 export const when = (iso: string) => fmt(iso, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });

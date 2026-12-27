@@ -1,4 +1,4 @@
-# Set up the Captain app
+# Set up the KAPTN app
 
 You need free accounts on **GitHub**, **Supabase** and **Firebase**, plus the `team-call-private-keys` file. Do the steps in order.
 
@@ -34,7 +34,7 @@ You need free accounts on **GitHub**, **Supabase** and **Firebase**, plus the `t
    - `GOOGLE_SERVICES_JSON`: the full text of `google-services.json`
 5. Upload the code:
    ```
-   git init -b main && git add . && git commit -m "Captain"
+   git init -b main && git add . && git commit -m "KAPTN"
    git remote add origin https://github.com/YOU/team-call.git
    git push -u origin main
    ```
@@ -60,7 +60,7 @@ If the app admin loses their phone: join a team from the new phone, then run thi
 - If "Appear on top" is greyed out: long-press the app icon > App info > the three-dot menu > **Allow restricted settings**. Then try again.
 - On Xiaomi, Vivo, Oppo and Realme, also turn on **Autostart** in the app's settings. Without it, the phone may stop alerts.
 
-**iPhone players (iOS 16.4 or newer):** open the web link in Safari, tap **Share > Add to Home Screen**, open Captain from the Home Screen, join with the code and allow notifications.
+**iPhone players (iOS 16.4 or newer):** open the web link in Safari, tap **Share > Add to Home Screen**, open KAPTN from the Home Screen, join with the code and allow notifications.
 
 ## Good to know
 - A player can still leave the app by pressing Home. No normal app can prevent that. The question is there again when they come back.

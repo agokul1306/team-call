@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { APK_URL, APP_NAME } from "./config";
 import { isAndroidBrowser, isInstalled, isIphone } from "./phone";
 import type { Backend, Boss, HomeData } from "./types";
-import { Ball, Head, msg, plural, ROLE, Seg, Sure, useDo, when, type Act } from "./ui";
+import { Ball, Head, Logo, msg, plural, ROLE, Seg, Sure, useDo, when, type Act } from "./ui";
 
 /* ---------- first screen: join a team, or ask to start one ---------- */
 export function Start({ backend, act, boss }: { backend: Backend; act: Act; boss: Boss | null }) {
@@ -15,7 +15,7 @@ export function Start({ backend, act, boss }: { backend: Backend; act: Act; boss
     try { await act(moved ? backend.useMoveCode(code) : create ? backend.requestTeam(team, name, town, contact) : backend.joinTeam(code, name)); } catch (x) { setError(msg(x)); }
     if (alive.current) setBusy(false);
   };
-  const top = <header className="cover"><Ball /><h1>{APP_NAME}</h1><p>Are you in?</p></header>;
+  const top = <header className="cover brand"><h1><Logo /></h1><p>Are you in?</p></header>;
   // On iPhone, alerts only work from the Home Screen, and its login is separate from Safari's.
   if (isIphone && !isInstalled) return <>{top}<div className="page"><h2>Add this to your Home Screen</h2>
     <ol className="steps"><li>Open this page in Safari.</li><li>Tap Share.</li><li>Choose Add to Home Screen.</li><li>Open {APP_NAME} from your Home Screen and join there.</li></ol></div></>;

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Captain</string>
-    <string name="title_activity_main">Captain</string>
+    <string name="app_name">KAPTN</string>
+    <string name="title_activity_main">KAPTN</string>
     <string name="package_name">in.teamcall.app</string>
     <string name="custom_url_scheme">in.teamcall.app</string>
 </resources>

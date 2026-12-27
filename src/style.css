@@ -96,7 +96,10 @@ input[type=checkbox] { width: 22px; min-height: 22px; height: 22px; flex: none; 
 details { background: var(--card); border-radius: 16px; padding: 4px 16px } details[open] { padding-bottom: 16px } details[open] > :not(summary) { margin-top: 12px } summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; font-weight: 600; cursor: pointer; list-style: none } summary::-webkit-details-marker { display: none } summary::after { content: "+"; font: 700 26px/1 var(--head) } [open] > summary::after { content: "−" }
 .steps { padding-inline-start: 24px; list-style: decimal; display: grid; gap: 10px }
 
-.ball circle { fill: #c41a36; fill: color-mix(in oklab, var(--team) 88%, #fff) } .ball path { stroke: #fff; stroke-width: 3 } .ball .stitch { stroke-width: 9; stroke-dasharray: 2.5 7; opacity: .85 }
+.ball circle { fill: #c41a36; fill: color-mix(in oklab, var(--team) 88%, #fff) } .ball path { stroke: #fff; stroke-width: 6 }
+.block.match .ball circle { fill: var(--willow) } .block.match .ball path { stroke: var(--team) }
+.cover .ball path { stroke-opacity: .3 } .cover.brand { min-height: 250px; justify-content: center; gap: 10px }
+.logo { display: block; width: min(290px, 82%); height: auto } .logo .dot { fill: var(--willow) } .logo .cut { stroke: var(--team) }
 .cover { background: var(--team); color: #fff; min-height: 300px; position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: calc(20px + var(--top)) 18px 24px } .cover h1 { font-size: 54px; position: relative } .cover p { font-size: 21px; position: relative } .cover .ball { position: absolute; width: 310px; right: -70px; top: -60px; rotate: 18deg }
 .block { background: var(--team); color: #fff; position: relative; overflow: hidden; padding: calc(24px + var(--top)) 20px calc(20px + var(--bottom)); justify-content: flex-end; gap: 28px }
 .block.money { background: var(--teal) } .block.other { background: var(--indigo) } .block.update { background: var(--willow); color: #1f171a }

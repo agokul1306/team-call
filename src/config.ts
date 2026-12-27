@@ -1,4 +1,4 @@
-export const APP_NAME = "Captain";
+export const APP_NAME = "KAPTN";
 
 // Fill these in during setup (see SETUP.md). None of them is secret: they ship inside the app.
 export const SUPABASE_URL: string = "https://digypvkeadunvezisykw.supabase.co";

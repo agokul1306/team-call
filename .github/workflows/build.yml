@@ -1,5 +1,5 @@
 # Runs on every push to main. Publishes the web version and the Android APK, both free.
-name: Build Captain app
+name: Build KAPTN app
 on:
   push: { branches: [main] }
   workflow_dispatch:
@@ -57,4 +57,4 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk team-call.apk
-          gh release create "build-$GITHUB_RUN_NUMBER" team-call.apk --title "Captain build $GITHUB_RUN_NUMBER" --notes "Download team-call.apk on your Android phone."  --target "$GITHUB_SHA"
+          gh release create "build-$GITHUB_RUN_NUMBER" team-call.apk --title "KAPTN build $GITHUB_RUN_NUMBER" --notes "Download team-call.apk on your Android phone."  --target "$GITHUB_SHA"
