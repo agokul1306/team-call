@@ -27,6 +27,8 @@ export function realBackend(): Backend {
     async cancelRequest() { await call("cancel_request"); },
     async decide(rid, approve, why) { await call("decide_request", { rid, approve, why }); void push(); },
     async makeAdmin(member) { await call("make_admin", { member }); void push(); },
+    moveCode: (member) => call("make_move_code", member ? { member } : {}),
+    async useMoveCode(move_code) { await login(); await call("use_move_code", { move_code }); },
     async saveTeam(t) { await call("save_team", { team_name: t.name, town: t.town, ground: t.ground, about: t.about }); },
     async joinTeam(team_code, my_name) { await login(); await call("join_team", { team_code, my_name }); },
     async ask(d) {

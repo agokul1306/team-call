@@ -5,6 +5,7 @@ import { MatchPage } from "./match";
 import { AnswerFor, Matches, Me, Team, TeamEdit } from "./screens";
 import { AppAdmin, Start, Waiting } from "./start";
 import { clearAlert, isAndroidApp, isDemo, onAlert, openSetup, registerPhone, ring, setupStatus, stopRing, takeLaunch, type Setup } from "./phone";
+import { useUpdate } from "./update";
 import type { Backend, HomeData, Question, State } from "./types";
 import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, KINDS, msg, Row, runs, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon } from "./ui";
 
@@ -135,7 +136,7 @@ function Block({ q, left, send }: { q: Question; left: number; send: (n: number)
 
 /* ---------- home ---------- */
 function Home({ s, backend, asks }: { s: State; backend: Backend; asks: number }) {
-  const admin = runs(s), { won, lost, tied } = s.record;
+  const admin = runs(s), { won, lost, tied } = s.record, update = useUpdate();
   // a match being played comes first, then the next one
   const matches = s.matches.filter(current).sort((a, b) => Number(stage(b) === "live") - Number(stage(a) === "live") || byStart(a, b));
   const open = s.questions.filter((q) => q.open && q.kind !== "match"), past = s.questions.filter((q) => !q.open && q.kind !== "match").slice(0, 8);
@@ -143,6 +144,7 @@ function Home({ s, backend, asks }: { s: State; backend: Backend; asks: number }
   return <>
     <header className="top"><div><h1>{s.team.name}</h1>{won + lost + tied > 0 && <p>{won} won, {lost} lost{tied > 0 && `, ${tied} tied`}</p>}</div><a href="#team">{s.members.length} {s.members.length === 1 ? "player" : "players"}</a></header>
     <div className="page">
+      {update && (update.apk ? <a className="nudge" href={update.apk} target="_blank" rel="noreferrer"><b>A new version is ready.</b> Tap to download it, then open the file. Your team stays.</a> : <button className="nudge" onClick={() => location.reload()}><b>A new version is ready.</b> Tap to update.</button>)}
       <SetupCard register={() => registerPhone(backend, s.me.id)} />
       {asks > 0 && <a className="nudge" href="#app"><b>{asks === 1 ? "1 new team is" : `${asks} new teams are`} waiting.</b> Tap to approve.</a>}
       <FirstSteps s={s} />

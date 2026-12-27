@@ -6,13 +6,13 @@ import { Ball, Head, msg, plural, ROLE, Seg, Sure, useDo, when, type Act } from 
 
 /* ---------- first screen: join a team, or ask to start one ---------- */
 export function Start({ backend, act, boss }: { backend: Backend; act: Act; boss: Boss | null }) {
-  const [create, setCreate] = useState(false);
+  const [create, setCreate] = useState(false), [moved, setMoved] = useState(false);
   const [code, setCode] = useState(""), [team, setTeam] = useState(""), [town, setTown] = useState(""), [contact, setContact] = useState(""), [name, setName] = useState("");
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setError("");
-    try { await act(create ? backend.requestTeam(team, name, town, contact) : backend.joinTeam(code, name)); } catch (x) { setError(msg(x)); }
+    try { await act(moved ? backend.useMoveCode(code) : create ? backend.requestTeam(team, name, town, contact) : backend.joinTeam(code, name)); } catch (x) { setError(msg(x)); }
     if (alive.current) setBusy(false);
   };
   const top = <header className="cover"><Ball /><h1>{APP_NAME}</h1><p>Are you in?</p></header>;
@@ -22,15 +22,18 @@ export function Start({ backend, act, boss }: { backend: Backend; act: Act; boss
   return <>{top}<form className="page" onSubmit={submit}>
     {boss && <a className="nudge" href="#app"><b>App admin.</b> {boss.requests.length} waiting for approval</a>}
     {isAndroidBrowser && APK_URL && <a className="btn" href={APK_URL}>Get the Android app for full-screen alerts</a>}
+    {moved ? <><h2>I changed my phone</h2><p>On your old phone, open <b>Me</b> and get a code. If you lost it, ask your team admin for one.</p>
+      <label>Code<input id="move-code" required minLength={8} maxLength={12} autoCapitalize="characters" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} /></label></> : <>
     <Seg label="Start" items={[["join", "Join a team"], ["create", "Start a team"]]} value={create ? "create" : "join"} pick={(v) => { setCreate(v === "create"); setError(""); }} />
     {create ? <><p>The app admin checks each new team. You become its admin once it is approved.</p>
       <label>Team name<input id="join-team" required minLength={2} maxLength={40} autoComplete="off" value={team} onChange={(e) => setTeam(e.target.value)} /></label>
       <label>Town (optional)<input id="join-town" maxLength={60} value={town} onChange={(e) => setTown(e.target.value)} /></label></>
       : <label>Team code<input id="join-code" required minLength={2} maxLength={10} autoCapitalize="characters" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} /></label>}
     <label>Your name<input id="join-name" required minLength={2} maxLength={30} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-    {create && <label>How can the app admin reach you? (optional)<input id="join-contact" maxLength={60} placeholder="Phone number, or a friend they know" value={contact} onChange={(e) => setContact(e.target.value)} /></label>}
+    {create && <label>How can the app admin reach you? (optional)<input id="join-contact" maxLength={60} placeholder="Phone number, or a friend they know" value={contact} onChange={(e) => setContact(e.target.value)} /></label>}</>}
     {error && <p role="alert">{error}</p>}
-    <button className="main" disabled={busy}>{busy ? "One moment…" : create ? "Send the request" : "Join team"}</button>
+    <button className="main" disabled={busy}>{busy ? "One moment…" : moved ? "Move me to this phone" : create ? "Send the request" : "Join team"}</button>
+    <button type="button" className="link" onClick={() => { setMoved(!moved); setCode(""); setError(""); }}>{moved ? "Back" : "I changed my phone"}</button>
   </form></>;
 }
 

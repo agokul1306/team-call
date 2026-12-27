@@ -180,6 +180,22 @@ select m.user_id from public.members m join public.teams t on t.id = m.team_id
 where m.role = 'admin' and not exists (select 1 from public.super_admins) order by t.created_at, m.joined_at limit 1
 on conflict do nothing;
 
+-- ---------- changing phones, match reminders (version 5) ----------
+create table if not exists public.move_codes (
+  code text primary key,
+  member_id uuid not null references public.members on delete cascade,
+  boss boolean not null default false,       -- also moves the app admin role; only for a code made on the own phone
+  expires_at timestamptz not null
+);
+alter table public.move_codes enable row level security;
+revoke all on public.move_codes from anon, authenticated;
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'matches' and column_name = 'reminded') then
+    alter table public.matches add column reminded boolean not null default false;
+    update public.matches set reminded = true where starts_at < now() + interval '12 hours';  -- no late reminder on the day of the upgrade
+  end if;
+end $$;
+
 -- ---------- helpers (not callable from the app) ----------
 create or replace function public.tc_me() returns public.members
 language plpgsql stable security definer set search_path = '' as $$
@@ -406,6 +422,7 @@ begin
                  'tied', count(*) filter (where result = 'tied')) from public.matches where team_id = m.team_id and not cancelled),
     'members', (select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'role', p.role, 'shirt', p.shirt, 'skill', p.skill,
                   -- matches already played since this player joined, how many they said In to, and how often they were picked
+                  'alerts', case when m.role in ('admin', 'captain') then exists (select 1 from public.devices where member_id = p.id) end,
                   'matches', g.n, 'in', g.said_in, 'picked', g.picked, 'runs', b.runs, 'wickets', b.wickets) order by array_position(array['admin', 'captain', 'scorer', 'player'], p.role), lower(p.name))
                 from public.members p cross join lateral (
                   select count(*) n, count(*) filter (where p.id::text = any (x.xi) or exists (
@@ -551,7 +568,7 @@ begin
   if t is null or t <= now() then raise exception 'The match time is already over.'; end if;
   if char_length(trim(coalesce(spec->>'opponent', ''))) not between 1 and 90 then raise exception 'Enter the other team''s name.'; end if;
   if x.totals <> '{}' or exists (select 1 from public.balls where match_id = mid) then raise exception 'Scoring has started, so the match cannot change now.'; end if;
-  update public.matches set opponent = trim(spec->>'opponent'), starts_at = t, place = trim(coalesce(spec->>'place', '')), detail = trim(coalesce(spec->>'detail', '')),
+  update public.matches set reminded = false, opponent = trim(spec->>'opponent'), starts_at = t, place = trim(coalesce(spec->>'place', '')), detail = trim(coalesce(spec->>'detail', '')),
     overs = coalesce((spec->>'overs')::int, overs), side = coalesce((spec->>'side')::int, side), round = coalesce(left(trim(spec->>'round'), 30), round),
     xi = case when again then null else xi end where id = mid returning * into x;
   select * into q from public.questions where match_id = mid and kind = 'match' order by created_at desc limit 1;
@@ -752,6 +769,39 @@ begin
 end $$;
 
 -- ---------- managing the team ----------
+-- A one-time code that moves a player to another phone: 30 minutes for your own, a day when the team admin makes it for someone.
+create or replace function public.make_move_code(member uuid default null) returns text
+language plpgsql security definer set search_path = '' as $$
+declare me public.members := public.tc_me(); who public.members := me; c text;
+begin
+  if member is not null and member <> me.id then
+    me := public.tc_admin();
+    select * into who from public.members where id = member and team_id = me.team_id;
+    if who.id is null then raise exception 'That player is not in the team.'; end if;
+  end if;
+  delete from public.move_codes where member_id = who.id or expires_at < now();
+  c := public.tc_code() || left(public.tc_code(), 1);
+  insert into public.move_codes (code, member_id, boss, expires_at) values (c, who.id,
+    who.user_id = auth.uid() and exists (select 1 from public.super_admins where user_id = auth.uid()),
+    now() + case when who.id = me.id then interval '30 minutes' else interval '1 day' end);
+  return c;
+end $$;
+
+create or replace function public.use_move_code(move_code text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare k public.move_codes; old uuid;
+begin
+  if auth.uid() is null then raise exception 'Not signed in.'; end if;
+  if exists (select 1 from public.members where user_id = auth.uid()) then raise exception 'This phone is already in a team.'; end if;
+  delete from public.move_codes where code = upper(regexp_replace(move_code, '[^A-Za-z0-9]', '', 'g')) and expires_at > now() returning * into k;
+  if k.code is null then raise exception 'That code is wrong or too old. Get a new one.'; end if;
+  select user_id into old from public.members where id = k.member_id;
+  update public.members set user_id = auth.uid() where id = k.member_id;
+  if k.boss then update public.super_admins set user_id = auth.uid() where user_id = old; end if;
+  delete from public.devices where member_id = k.member_id;  -- the old phone goes quiet
+  delete from public.team_requests where user_id = auth.uid() and status <> 'approved';
+end $$;
+
 -- One captain at a time, and up to two scorers.
 create or replace function public.set_role(member uuid, new_role text) returns void
 language plpgsql security definer set search_path = '' as $$
@@ -885,6 +935,20 @@ begin
       where c.role in ('admin', 'captain') and c.id <> g.about
         and c.team_id = (select team_id from public.members where id = g.about)
     ), '[]'::jsonb))), '[]'::jsonb) into out from gone g;
+  -- "Match today", to everyone who is in: three hours ahead, or the evening before when it starts before 10 am.
+  with soon as (
+    update public.matches x set reminded = true
+    where not x.reminded and not x.cancelled and x.result is null and x.toss_us is null and hr between 7 and 21
+      and x.starts_at > now() and x.created_at < now() - interval '2 hours'
+      and now() >= case when extract(hour from x.starts_at at time zone 'Asia/Kolkata') < 10
+        then (date_trunc('day', x.starts_at at time zone 'Asia/Kolkata') - interval '5 hours') at time zone 'Asia/Kolkata' else x.starts_at - interval '3 hours' end
+    returning x.*
+  )
+  select out || coalesce(jsonb_agg(jsonb_build_object('id', coalesce(a.qid, x.id), 'kind', 'info', 'title', 'Reminder: ' || public.tc_match_title(x::public.matches),
+    'detail', public.tc_when(x.starts_at, x.place), 'options', '[]'::jsonb, 'again', false,
+    'devices', coalesce((select jsonb_agg(jsonb_build_object('token', d.token, 'kind', d.kind, 'sub', d.sub)) from public.devices d
+      where d.member_id::text = any (x.xi) or exists (select 1 from public.answers z where z.question_id = a.qid and z.member_id = d.member_id and z.choice = 0)), '[]'::jsonb))), '[]'::jsonb)
+  into out from soon x left join lateral (select id as qid from public.questions where match_id = x.id and kind = 'match' order by created_at desc limit 1) a on true;
   with gone as (delete from public.notices where id is not null returning *)
   select out || coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'kind', 'info', 'title', g.title, 'detail', g.body, 'options', '[]'::jsonb, 'again', false,
     'devices', coalesce((select jsonb_agg(jsonb_build_object('token', d.token, 'kind', d.kind, 'sub', d.sub)) from public.devices d where d.user_id = g.user_id), '[]'::jsonb))), '[]'::jsonb)
@@ -909,7 +973,7 @@ revoke execute on function
   public.add_ball(uuid, int, int, jsonb), public.undo_ball(uuid, int, int), public.close_innings(uuid, int),
   public.finish_match(uuid, text, text, text, boolean), public.set_total(uuid, int, int, int, int), public.live(uuid),
   public.home(), public.request_team(text, text, text, text), public.cancel_request(), public.decide_request(uuid, boolean, text), public.make_admin(uuid),
-  public.save_team(text, text, text, text),
+  public.save_team(text, text, text, text), public.make_move_code(uuid), public.use_move_code(text),
   public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.set_result(uuid, text, text),
   public.edit_match(uuid, text, text, timestamptz, text, boolean),
   public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.remove_member(uuid),
@@ -924,7 +988,7 @@ grant execute on function
   public.add_ball(uuid, int, int, jsonb), public.undo_ball(uuid, int, int), public.close_innings(uuid, int),
   public.finish_match(uuid, text, text, text, boolean), public.set_total(uuid, int, int, int, int), public.live(uuid),
   public.home(), public.request_team(text, text, text, text), public.cancel_request(), public.decide_request(uuid, boolean, text), public.make_admin(uuid),
-  public.save_team(text, text, text, text),
+  public.save_team(text, text, text, text), public.make_move_code(uuid), public.use_move_code(text),
   public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.set_result(uuid, text, text),
   public.edit_match(uuid, text, text, timestamptz, text, boolean),
   public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.remove_member(uuid),

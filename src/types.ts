@@ -4,7 +4,7 @@ export type Role = "admin" | "captain" | "scorer" | "player";
 export type Skill = "" | "Batter" | "Bowler" | "All-rounder" | "Keeper";
 export type Result = "won" | "lost" | "tied" | "off";
 export type Color = "cherry" | "royal" | "green" | "orange" | "purple" | "black";
-export type Member = { id: string; name: string; role: Role; shirt: number | null; skill: Skill; matches: number; in: number; picked: number; runs: number; wickets: number };
+export type Member = { id: string; name: string; role: Role; shirt: number | null; skill: Skill; matches: number; in: number; picked: number; runs: number; wickets: number; alerts: boolean | null };
 export type Format = "single" | "bo3" | "bo5" | "tournament";
 export type Series = { id: string; kind: Exclude<Format, "single">; name: string };
 export type Match = {
@@ -43,6 +43,8 @@ export interface Backend {
   decide(id: string, approve: boolean, why: string): Promise<void>;
   makeAdmin(member: string): Promise<void>;
   saveTeam(t: TeamInfo): Promise<void>;
+  moveCode(member?: string): Promise<string>;
+  useMoveCode(code: string): Promise<void>;
   joinTeam(code: string, name: string): Promise<void>;
   ask(d: Draft): Promise<void>;
   answer(qid: string, pick: number): Promise<void>;

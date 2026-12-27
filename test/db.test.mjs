@@ -250,4 +250,27 @@ s = await as(dan)("state"); assert.match(s.questions[0].title, /^We won! Match v
 await as(cap)("make_admin", { member: danId }); assert.equal(await roleOf(danId), "admin");
 await as(neo)("leave_team"); await as(dan)("remove_member", { member: annId });
 await as(joey)("request_team", { team_name: "Old app", my_name: "Kid", town: "", contact: "" }); await as(joey)("cancel_request"); assert.equal((await as(joey)("home")).request, null);
+// version 5: changing phones, alert status, match reminders
+const [np, np2, np3] = [randomUUID(), randomUUID(), randomUUID()], capMe = (await as(cap)("state")).me.id;
+await as(cap)("register_device", { kind: "android", token: "tok-old", sub: null });
+const mine = await as(cap)("make_move_code"); assert.match(mine, /^[A-HJKMNP-Z2-9]{8}$/);
+await fails(as(np)("use_move_code", { move_code: "AAAAAAAA" }), /wrong or too old/); await fails(as(raj)("use_move_code", { move_code: mine }), /already in a team/);
+await as(np)("use_move_code", { move_code: ` ${mine.slice(0, 4).toLowerCase()}-${mine.slice(4)} ` });
+h = await as(np)("home"); assert.deepEqual([h.state.me.id, h.state.me.role, !!h.boss], [capMe, "admin", true], "the role and the app admin move along");
+h = await as(cap)("home"); assert.deepEqual([h.state, h.boss], [null, null], "the old phone is out"); assert.equal((await db.query("select count(*)::int c from public.devices where token = 'tok-old'")).rows[0].c, 0);
+await fails(as(np2)("use_move_code", { move_code: mine }), /wrong or too old/, "works once");
+await fails(as(raj)("make_move_code", { member: capMe }), /Only the team admin/);
+await as(np)("set_role", { member: rid, new_role: "admin" }); const hijack = await as(raj)("make_move_code", { member: capMe }); await as(np2)("use_move_code", { move_code: hijack });
+assert.equal((await as(np2)("home")).boss, null, "a team admin's code never hands over the app admin role"); assert.ok((await as(np)("home")).boss);
+const slow = await as(np2)("make_move_code"); await db.exec("update public.move_codes set expires_at = now() - interval '1 minute'"); await fails(as(np3)("use_move_code", { move_code: slow }), /too old/);
+s = await as(raj)("state"); assert.equal(typeof s.members[0].alerts, "boolean"); assert.equal((await as(bala)("state")).members[0].alerts, null, "players do not see who has alerts off");
+await db.exec("update public.matches set reminded = true"); await rpc("service_role", null, "claim_due");
+const near = await as(raj)("create_match", { spec: { ...spec, format: "single", opponent: "Night Owls", starts: [D(0.1)], ask: true } });
+await as(raj)("register_device", { kind: "android", token: "tok-raj", sub: null }); await as(bala)("register_device", { kind: "android", token: "tok-bala", sub: null });
+await as(raj)("answer", { qid: (await mt(raj, near)).qid, pick: 0 }); await as(bala)("answer", { qid: (await mt(raj, near)).qid, pick: 1 });
+assert.equal((await rpc("service_role", null, "claim_due")).filter((d) => /Reminder: Match vs Night/.test(d.title)).length, 0, "not right after it was made");
+await db.query("update public.matches set created_at = now() - interval '1 day' where id = $1", [near]);
+const today = (await rpc("service_role", null, "claim_due")).filter((d) => /Reminder: Match vs Night/.test(d.title));
+if (hr >= 7 && hr <= 21) { assert.equal(today.length, 1); assert.deepEqual(today[0].devices.map((d) => d.token), ["tok-raj"], "only those who are in"); }
+assert.equal((await rpc("service_role", null, "claim_due")).filter((d) => /Night Owls/.test(d.title) && d.kind === "info").length, 0, "once");
 console.log("Database: all checks passed");

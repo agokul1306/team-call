@@ -3,7 +3,7 @@ import { APK_URL, APP_NAME } from "./config";
 import { getLook, setLook, type Look } from "./look";
 import { isAndroidApp, isDemo, ring, stopRing, testAlert } from "./phone";
 import type { Backend, Boss, Color, Member, Question, Role, Skill, State } from "./types";
-import { byStart, COLORS, current, go, Head, I, isAdmin, MatchRow, plural, ROLE, runs, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
+import { byStart, COLORS, current, go, Head, I, isAdmin, MatchRow, msg, plural, ROLE, runs, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
 
 type P = { s: State; backend: Backend; act: Act };
 
@@ -14,8 +14,24 @@ export function Matches({ s }: { s: State }) {
     {runs(s) && <a className="main" href="#new"><I n="plus" />Create a match</a>}
     {s.series.length > 0 && <section><h3>Series and tournaments</h3><div className="rows">{s.series.map((x) => { const l = s.matches.filter((m) => m.seriesId === x.id); return <a key={x.id} className="row" href={`#series-${x.id}`}><span className="chip other"><I n="list" /></span><span><b>{x.name}</b><small>{l.filter((m) => m.result === "won").length} won, {l.filter((m) => m.result === "lost").length} lost, {l.filter((m) => !m.result && !m.cancelled).length} to play</small></span><I n="next" /></a>; })}</div></section>}
     <section><h3>Coming up</h3>{next.length ? next.map((m) => <Ticket key={m.id} m={m} s={s} />) : <p>No match planned yet.</p>}</section>
+    <Leaders s={s} />
     {past.length > 0 && <section><h3>Played</h3><div className="rows">{past.map((m) => <MatchRow key={m.id} m={m} />)}</div></section>}
   </div></>;
+}
+
+function Leaders({ s }: { s: State }) {
+  const top = (k: "runs" | "wickets") => s.members.filter((m) => m[k] > 0).sort((a, b) => b[k] - a[k]).slice(0, 3), bat = top("runs"), bowl = top("wickets");
+  if (!bat.length && !bowl.length) return null;
+  const col = (title: string, list: Member[], k: "runs" | "wickets") => <div><h3>{title}</h3><ol>{list.map((m) => <li key={m.id}><span>{m.name}</span><b>{m[k]}</b></li>)}</ol></div>;
+  return <section className="leaders">{bat.length > 0 && col("Most runs", bat, "runs")}{bowl.length > 0 && col("Most wickets", bowl, "wickets")}</section>;
+}
+
+/** A one-time code to move to another phone. For yourself, or by the admin for a player who lost theirs. */
+function MoveCode({ backend, m }: { backend: Backend; m?: Member }) {
+  const [code, setCode] = useState(""), [error, setError] = useState("");
+  const get = async () => { setError(""); try { setCode(await backend.moveCode(m?.id)); } catch (e) { setError(msg(e)); } };
+  return code ? <div className="move"><strong>{code.slice(0, 4)}-{code.slice(4)}</strong><p><small>{m ? `Give this to ${m.name}. It works once, for a day.` : "It works once, for 30 minutes. Don't share it."} On the new phone: open the app, then tap "I changed my phone".{!m && " This phone then leaves the team."}</small></p></div>
+    : <><button className="btn" onClick={get}>{m ? "Code for a new phone" : "Get a code"}</button>{error && <p role="alert">{error}</p>}</>;
 }
 
 export function AnswerFor({ q, s, send }: { q: Question; s: State; send: (member: string, pick: number) => void }) {
@@ -31,6 +47,7 @@ export function Team({ s, backend, act }: P) {
   const link = !isDemo && APK_URL ? `\nAndroid: ${APK_URL}\niPhone (open in Safari): ${APK_URL.replace(/^https:\/\/github\.com\/([^/]+)\/([^/]+).*/, "https://$1.github.io/$2/")}` : "";
   const of = (r: Role) => s.members.filter((m) => m.role === r).map((m) => m.name).join(", ");
   const line = (m: Member) => <><Shirt m={m} /><span>{m.name}{m.id === s.me.id && " (you)"}<small>{[m.role !== "player" && ROLE[m.role], m.skill, m.runs > 0 && plural(m.runs, "run"), m.wickets > 0 && plural(m.wickets, "wicket")].filter(Boolean).join(", ")}</small></span>
+    {m.alerts === false && <em className="badge">Alerts off</em>}
     {m.matches > 0 && <span className="avail">{m.in}/{m.matches}<i style={{ width: `${(m.in / m.matches) * 100}%` }} /></span>}</>;
   const role = (m: Member, r: Role) => { const was = s.members.find((x) => x.role === "captain"); void run(backend.setRole(m.id, r), r === "captain" && was && was.id !== m.id ? `${m.name} is the captain now. ${was.name} is a player again.` : `${m.name} is now ${r === "admin" ? "an admin" : `a ${r}`}.`); };
   return <><header className="top"><h1>{t.name}</h1>{admin && <a href="#team-edit">Edit</a>}</header><div className="page">
@@ -43,7 +60,7 @@ export function Team({ s, backend, act }: P) {
     <section><h3>{s.members.length} {s.members.length === 1 ? "player" : "players"}</h3>
       {admin && s.members.length > 1 && <p><small>Tap a player to give them a role or remove them. A captain runs matches and alerts. Scorers keep the score.</small></p>}
       <ul className="roster">{s.members.map((m) => <li key={m.id}>{admin && m.id !== s.me.id
-        ? <details><summary>{line(m)}</summary><Seg label={`Role of ${m.name}`} items={(["player", "scorer", "captain", "admin"] as Role[]).map((r) => [r, ROLE[r]])} value={m.role} pick={(r) => r !== m.role && role(m, r)} /><div className="acts"><Sure label="Remove from the team" yes={`Remove ${m.name}`} no="Keep" run={() => run(backend.remove(m.id))} /></div></details>
+        ? <details><summary>{line(m)}</summary><Seg label={`Role of ${m.name}`} items={(["player", "scorer", "captain", "admin"] as Role[]).map((r) => [r, ROLE[r]])} value={m.role} pick={(r) => r !== m.role && role(m, r)} />{m.alerts === false && <p><small>{m.name} won't get any alert. Ask them to open the app and tap Allow in the yellow box.</small></p>}<MoveCode backend={backend} m={m} /><div className="acts"><Sure label="Remove from the team" yes={`Remove ${m.name}`} no="Keep" run={() => run(backend.remove(m.id))} /></div></details>
         : <div className="line">{line(m)}</div>}</li>)}</ul></section>
   </div></>;
 }
@@ -76,7 +93,8 @@ export function Me({ s, backend, act, boss }: P & { boss: Boss | null }) {
     {note}
     <section><h3>Appearance</h3><Seg label="Appearance" items={[["auto", "Same as phone"], ["light", "Light"], ["dark", "Dark"]]} value={look} pick={(l) => { setL(l); setLook(l); }} /></section>
     {!isDemo && <section><h3>Alert sound</h3><button className="btn" onClick={() => { if (isAndroidApp) void testAlert(); else if (playing) stopRing(); else ring(); setPlaying(!playing); }}>{playing && !isAndroidApp ? "Stop the horn" : "Test the horn"}</button></section>}
+    <section><h3>Changing your phone?</h3><p><small>Get a code here, then use it on the new phone. Your name, role and stats move with you.</small></p><MoveCode backend={backend} /></section>
     <Sure label="Leave the team" yes="Yes, leave the team" no="Stay" run={() => run(backend.leave())} />
-    <p><small>{APP_NAME}, version 4</small></p>
+    <p><small>{APP_NAME}, version 5</small></p>
   </div></>;
 }

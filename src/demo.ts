@@ -4,7 +4,7 @@ import type { Backend, Boss, Color, HomeData, Match, Member, Question, Series, S
 const names = ["Vijay", "Arun", "Bala", "Dinesh", "Farhan", "Ganesh", "Hari", "Joel", "Karthik", "Manoj", "Naveen", "Prakash", "Ravi", "Suresh"];
 const skills: Skill[] = ["Batter", "Bowler", "All-rounder", "Batter", "Bowler", "Batter", "Keeper", "Bowler", "All-rounder", "Batter", "Bowler", "All-rounder", "Batter", "Bowler"];
 const shirts = [7, 18, 45, 3, 99, 10, 1, 27, 33, 12, 64, 8, 21, 55], went = [6, 5, 6, 4, 3, 6, 5, 2, 5, 6, 3, 4, 6, 1];
-const members: Member[] = names.map((name, i) => ({ id: "m" + i, name, role: i === 0 ? "admin" : i === 9 ? "captain" : i === 10 ? "scorer" : "player", shirt: shirts[i], skill: skills[i], matches: 6, in: went[i], picked: Math.max(0, went[i] - (i % 3 ? 1 : 0)), runs: 0, wickets: 0 }));
+const members: Member[] = names.map((name, i) => ({ id: "m" + i, name, role: i === 0 ? "admin" : i === 9 ? "captain" : i === 10 ? "scorer" : "player", shirt: shirts[i], skill: skills[i], matches: 6, in: went[i], picked: Math.max(0, went[i] - (i % 3 ? 1 : 0)), runs: 0, wickets: 0, alerts: i !== 7 && i !== 13 }));
 const ago = (h: number) => new Date(Date.now() - h * 36e5).toISOString();
 const saturday = (weeks: number, h: number) => { const d = new Date(); d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7 || 7) + weeks * 7); d.setHours(h, 0, 0, 0); return d.toISOString(); };
 const place = "College ground, Chengalpattu", XI = [0, 9, 5, 3, 2, 8, 6, 11, 1, 4, 10].map((i) => "m" + i);
@@ -92,6 +92,7 @@ export function demoBackend(): Backend & { team(): Promise<State> } {
     async requestTeam() {}, async cancelRequest() {}, async joinTeam() {},
     async decide(id, ok) { const r = asks.find((x) => x.id === id)!; asks = asks.filter((x) => x !== r); if (ok) teams.push({ id: "t" + n++, name: r.team, town: r.town, at: ago(0), matches: 0, members: [{ id: "x" + n++, name: r.person, role: "admin" }] }); },
     async makeAdmin(id) { [...members, ...teams.flatMap((t) => t.members)].find((m) => m.id === id)!.role = "admin"; },
+    async moveCode() { return "H7KQ4WXM"; }, async useMoveCode() {},
     async saveTeam({ name, ...rest }) { teamName = name; Object.assign(info, rest); },
     async setTotal(id, inn, t) { if (t) game(id).totals[inn] = { r: t.runs, w: t.wkts, b: t.balls }; else delete game(id).totals[inn]; },
     async ask(d) { post(ask({ ...d, id: "q" + n++, at: ago(0), answers: d.kind === "update" ? { [who]: 0 } : {} })); },

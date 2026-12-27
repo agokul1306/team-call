@@ -66,6 +66,13 @@ with sync_playwright() as p:
         cap.goto(U); cap.click('text=1 new team is waiting'); cap.wait_for_selector('text=Contact: 98400'); cap.click('text=Turn down'); cap.fill('article input','Which league?'); cap.click('text=Turn it down'); cap.wait_for_selector('text=No team is waiting')
         neo.reload(); neo.wait_for_selector('text=Which league?'); neo.click('text=Start again'); neo.click('text=Start a team'); neo.fill('#join-team','Lions'); neo.fill('#join-name','Neo'); neo.click('form .main'); neo.wait_for_selector('text=Waiting for approval')
         cap.reload(); cap.click('text=Approve, with Neo as admin'); cap.wait_for_selector('.roster >> text=Lions'); neo.wait_for_selector('text=Set up your team', timeout=25000); assert not neo.locator('text=App admin').count(); neo.goto(U+'#app'); neo.wait_for_selector('.hero'); assert not neo.locator('text=Waiting for approval').count(); nc.close()
+        # the admin sees who has alerts off, and an old copy hears about the new version
+        cap.goto(U+'#team'); cap.wait_for_selector('.roster >> text=Alerts off'); cap.goto(U+'#matches'); cap.wait_for_selector('.leaders >> text=Most runs')
+        arun.goto(U); arun.wait_for_selector('text=A new version is ready')
+        # Arun moves to a new phone; the old one is out
+        arun.goto(U+'#me'); arun.click('text="Get a code"'); mv = arun.inner_text('.move strong')
+        xc, new = phone('new'); new.click('text=I changed my phone'); new.fill('#move-code','WRONG-CODE'); new.click('form .main'); new.wait_for_selector('text=wrong or too old'); new.fill('#move-code',mv.lower()); new.click('form .main'); new.wait_for_selector('.hero'); new.goto(U+'#me'); new.wait_for_selector('.top >> text=Scorer'); assert new.input_value('#me-shirt')=='18'; xc.close()
+        arun.goto(U); arun.reload(); arun.wait_for_selector('text=I changed my phone')
         # opens without signal
         cap.goto(U); cap.wait_for_selector('.hero'); cap.wait_for_timeout(500); cc.set_offline(True); cap.reload(); cap.wait_for_selector('.hero >> text=Kings'); cc.set_offline(False)
     assert not errs, errs
