@@ -53,6 +53,7 @@ You need free accounts on **GitHub**, **Supabase** and **Firebase**, plus the `t
 
 ## Good to know
 - A player can still leave the app by pressing Home. No normal app can prevent that. The question is there again when they come back.
+- Scoring keeps working without signal. Balls are saved on the scorer's phone and sent when signal returns. Use one scorer at a time.
 - When a player changes from In to Out, every captain gets a notification.
 - Reminders pause from 10 pm to 7 am India time. New questions go out at any hour.
 - Match answers are visible to the whole team. Collection answers are visible only to captains.

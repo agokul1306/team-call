@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import type { Color, Kind, Member, Question, State } from "./types";
+import { overs } from "./engine";
+import type { Color, Kind, Match, Member, Question, State } from "./types";
 
 export const KINDS: Record<Kind, { label: string; options: string[]; hint: string; icon: Icon }> = {
   match: { label: "Match", options: ["In", "Out"], hint: "Match vs Royals CC", icon: "bat" },
@@ -25,8 +26,16 @@ const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLoca
 export const when = (iso: string) => fmt(iso, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 export const time = (iso: string) => fmt(iso, { hour: "numeric", minute: "2-digit" });
 export const future = (iso: string | null) => !!iso && +new Date(iso) > Date.now();
-// A match stays "live" until it starts, even after answers close.
-export const live = (q: Question) => q.open || (!q.cancelled && future(q.startsAt));
+export type Stage = "cancelled" | "done" | "live" | "next" | "late";
+/** late: it should have started, but there is no toss, score or result yet. */
+export const stage = (m: Match): Stage => m.cancelled ? "cancelled" : m.result ? "done" : m.innings.length > 0 || m.tossUs !== null ? "live" : !m.startsAt || future(m.startsAt) ? "next" : "late";
+export const isOver = (m: Match) => m.cancelled || !!m.result;
+// Shown as "coming up" until twelve hours after the start, so match day stays on top.
+export const current = (m: Match) => !isOver(m) && (!m.startsAt || +new Date(m.startsAt) > Date.now() - 12 * 36e5);
+export const byStart = (a: Match, b: Match) => +new Date(a.startsAt ?? 0) - +new Date(b.startsAt ?? 0);
+export const usFirst = (m: Match) => m.tossUs === m.tossBat;
+export const pname = (id: string | null, m: Match, s: State) => !id ? "" : /^[go]:/.test(id) ? id.slice(2) : s.members.find((x) => x.id === id)?.name ?? m.names[id] ?? "Former player";
+export const scoreOf = (i?: { runs: number; wkts: number; balls: number }) => (i ? `${i.runs}/${i.wkts}` : "");
 export function countdown(iso: string) {
   const min = Math.round((+new Date(iso) - Date.now()) / 6e4);
   if (min < 0) return "Started";
@@ -55,20 +64,30 @@ export function Tally({ q, total }: { q: Question; total: number }) {
 }
 
 const RESULT = { won: "Won", lost: "Lost", tied: "Tied", off: "No result" } as const;
-export const Badge = ({ q }: { q: Question }) => q.cancelled ? <em className="badge">Cancelled</em> : q.result ? <em className={`badge ${q.result}`}>{RESULT[q.result]}</em> : null;
+export const Badge = ({ m }: { m: Match }) => m.cancelled ? <em className="badge">Cancelled</em> : m.result ? <em className={`badge ${m.result}`}>{RESULT[m.result]}</em> : stage(m) === "live" ? <em className="badge now">Live</em> : null;
 
-export function Ticket({ q, s, hero }: { q: Question; s: State; hero?: boolean }) {
-  return <a className={hero ? "ticket hero" : "ticket"} href={`#q-${q.id}`}>
+export function ScoreLine({ m, s }: { m: Match; s: State }) {
+  if (!m.innings.length) return null;
+  const names = usFirst(m) ? [s.team.name, m.opponent] : [m.opponent, s.team.name];
+  return <div className="lines">{m.innings.map((i, k) => <p key={k}><span>{names[k]}</span><b>{scoreOf(i)}</b><small>{overs(i.balls)} ov</small></p>)}</div>;
+}
+export function Ticket({ m, s, hero }: { m: Match; s: State; hero?: boolean }) {
+  const q = s.questions.find((x) => x.id === m.qid), st = stage(m), series = s.series.find((x) => x.id === m.seriesId);
+  return <a className={hero ? "ticket hero" : "ticket"} href={`#match-${m.id}`}>
     {hero && <Ball />}
-    <div className="fixture">{q.startsAt && <DateBlock iso={q.startsAt} />}<div><h2>{q.title}</h2>
-      {q.startsAt && <p>{time(q.startsAt)}{q.place && `, ${q.place}`}</p>}{q.startsAt && <strong>{countdown(q.startsAt)}</strong>}</div></div>
-    <div className="stub"><Tally q={q} total={s.members.length} />{q.mine !== null && <p className="mine">You: <b>{q.options[q.mine]}</b></p>}</div>
+    <div className="fixture">{m.startsAt && <DateBlock iso={m.startsAt} />}<div>{series && <small>{series.name}</small>}<h2>{m.title}</h2>
+      {m.startsAt && <p>{time(m.startsAt)}{m.place && `, ${m.place}`}. {m.overs} overs</p>}
+      {st === "live" ? <Badge m={m} /> : m.startsAt && <strong>{countdown(m.startsAt)}</strong>}</div></div>
+    <div className="stub">{m.innings.length ? <ScoreLine m={m} s={s} /> : q ? <><Tally q={q} total={s.members.length} />{q.mine !== null && <p className="mine">You: <b>{q.options[q.mine]}</b></p>}</> : <p>{s.me.role === "admin" ? "The team has not been asked yet." : "The captain has not asked who is in yet."}</p>}</div>
   </a>;
 }
 export function Row({ q, s }: { q: Question; s: State }) {
   return <a className="row" href={`#q-${q.id}`}><span className={`chip ${q.kind}`}><I n={KINDS[q.kind].icon} /></span>
-    <span><b>{q.title}</b><small>{q.kind === "match" && q.startsAt ? `${when(q.startsAt)}${q.score && `. ${q.score}`}` : q.open ? `${q.answered} of ${s.members.length} answered` : when(q.at)}</small></span>
-    <Badge q={q} /><I n="next" /></a>;
+    <span><b>{q.title}</b><small>{q.open ? `${q.answered} of ${s.members.length} answered` : when(q.at)}</small></span><I n="next" /></a>;
+}
+export function MatchRow({ m }: { m: Match }) {
+  return <a className="row" href={`#match-${m.id}`}><span className="chip"><I n="bat" /></span>
+    <span><b>{m.title}</b><small>{m.startsAt ? when(m.startsAt) : ""}{m.score && `. ${m.score}`}</small></span><Badge m={m} /><I n="next" /></a>;
 }
 
 export type Act = (p: Promise<void>) => Promise<void>;

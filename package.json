@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "demo": "vite build --mode demo",
-    "test": "node test/db.test.mjs"
+    "test": "node test/db.test.mjs && node --experimental-strip-types --no-warnings test/engine.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.1",

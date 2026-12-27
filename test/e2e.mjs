@@ -42,7 +42,7 @@ try {
   for (const [t, k, s] of [["good", "android", null], ["dead", "android", null], [sub.endpoint, "web", JSON.stringify(sub)]]) await db.query("insert into public.devices(token,member_id,kind,sub) values($1,$2,$3,$4)", [t, arun, k, s]);
   await ui("ask");
   await new Promise((r) => setTimeout(r, 1500));
-  assert.deepEqual(got.map((m) => m.token).sort(), ["dead", "good"]); assert.equal(got[0].android.priority, "HIGH"); assert.equal(got[0].data.title, "Sunday vs Royals");
+  assert.deepEqual(got.map((m) => m.token).sort(), ["dead", "good"]); assert.equal(got[0].android.priority, "HIGH"); assert.equal(got[0].data.title, "Match vs Royals");
   assert.equal(web.length, 1); assert.ok(web[0].n > 50 && /vapid/.test(web[0].h.authorization));
   assert.equal((await db.query("select count(*)::int c from public.devices where token='dead'")).rows[0].c, 0);
   await ui("answer");

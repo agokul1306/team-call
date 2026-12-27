@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { APK_URL, APP_NAME } from "./config";
-import { AnswerFor, Matches, Me, PickSquad, ResultForm, Team } from "./screens";
+import { AlertPage, EditMatch, NewMatchPage, Plus, SeriesPage } from "./create";
+import { MatchPage } from "./match";
+import { AnswerFor, Matches, Me, Team } from "./screens";
 import { clearAlert, isAndroidApp, isAndroidBrowser, isDemo, isInstalled, isIphone, onAlert, openSetup, registerPhone, ring, setupStatus, stopRing, takeLaunch, type Setup } from "./phone";
-import type { Backend, Draft, Kind, MatchEdit, Question, State } from "./types";
-import { Badge, Ball, COLORS, count, DateBlock, future, go, Head, I, KINDS, live, msg, Row, Seg, Shirt, Sure, Tally, Ticket, time, useDo, wa, when, type Act, type Icon } from "./ui";
+import type { Backend, Question, State } from "./types";
+import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, KINDS, msg, Row, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon } from "./ui";
 
-const store = { get: () => { try { const s = JSON.parse(localStorage.getItem("tc-state") || "null") as State | null; return s?.record ? s : undefined; } catch { return undefined; } },
+const store = { get: () => { try { const s = JSON.parse(localStorage.getItem("tc-state") || "null") as State | null; return s?.matches ? s : undefined; } catch { return undefined; } },
   set: (s: State | null) => { try { localStorage.setItem("tc-state", JSON.stringify(s)); } catch { /* private mode */ } } };
 
 export function App({ backend }: { backend: Backend }) {
@@ -70,25 +72,32 @@ export function App({ backend }: { backend: Backend }) {
   }} />; }
 
   const admin = state.me.role === "admin";
-  const q = /^(q|edit)-/.test(route) ? state.questions.find((x) => route.endsWith("-" + x.id)) : undefined;
+  const [, page = route, id = ""] = /^(q|match|edit|series|add|alert)-(.+)$/.exec(route) ?? [];
+  const q = page === "q" ? state.questions.find((x) => x.id === id) : undefined;
+  const m = state.matches.find((x) => x.id === (q?.kind === "match" ? q.matchId : ["match", "edit", "alert"].includes(page) ? id : ""));
   const p = { s: state, backend, act };
   const tabs: [string, string, Icon][] = [["", "Home", "home"], ["matches", "Matches", "list"], ["team", "Team", "team"], ["me", "Me", "me"]];
-  const tab = q ? "-" : tabs.some(([r]) => r === route) ? route : route === "ask" && admin ? "-" : "";
+  const tab = tabs.some(([r]) => r === route) ? route : page === "match" || page === "series" ? "matches" : id || route === "new" || route === "plus" || route === "alert" ? "-" : "";
+  const making = admin && (page === "new" || page === "add" || page === "alert" || page === "edit" || page === "plus");
   const link = ([r, label, icon]: [string, string, Icon]) => <a key={r} href={`#${r}`} aria-current={tab === r ? "page" : undefined}><I n={icon} />{label}</a>;
   return (
     <main className="app">
       {error && <p className="banner" role="alert">{error}</p>}
-      {q && route.startsWith("edit-") && admin ? <Edit q={q} send={async (m) => { await act(backend.editMatch(q.id, m)); go("q-" + q.id); }} />
+      {making && page === "plus" ? <Plus />
+        : making && (page === "new" || page === "add") ? <NewMatchPage key={route} s={state} backend={backend} cup={page === "add" ? id : undefined} made={async (x) => { await refresh(); go("match-" + x); }} />
+        : making && page === "edit" && m ? <EditMatch m={m} send={async (x, again) => { await act(backend.changeMatch(m.id, x, again)); go("match-" + m.id); }} />
+        : making && page === "alert" ? <AlertPage m={m} send={async (d) => { await act(backend.ask(d)); setToast("Sent to everyone."); go(m ? "match-" + m.id : ""); }} />
+        : m ? <MatchPage key={m.id} m={m} {...p} />
         : q ? <Detail key={q.id} q={q} {...p} />
+        : page === "series" ? <SeriesPage id={id} s={state} />
         : route === "matches" ? <Matches s={state} />
         : route === "team" ? <Team {...p} />
         : route === "me" ? <Me {...p} />
-        : route === "ask" && admin ? <Ask send={async (d) => { await act(backend.ask(d)); go(); }} />
         : <Home s={state} backend={backend} />}
       {toast && <p className="toast" role="status">{toast}</p>}
-      <nav className="tabs" aria-label="Main">{tabs.slice(0, 2).map(link)}
-        {admin && <a className="ask" href="#ask" aria-label="Ask the team"><I n="plus" /></a>}
-        {tabs.slice(2).map(link)}</nav>
+      {!(making && page !== "plus") && <nav className="tabs" aria-label="Main">{tabs.slice(0, 2).map(link)}
+        {admin && <a className="ask" href="#plus" aria-label="Create a match or send an alert"><I n="plus" /></a>}
+        {tabs.slice(2).map(link)}</nav>}
     </main>
   );
 }
@@ -120,21 +129,21 @@ function Block({ q, left, send }: { q: Question; left: number; send: (n: number)
 
 /* ---------- home ---------- */
 function Home({ s, backend }: { s: State; backend: Backend }) {
-  const now = s.questions.filter(live);
-  const matches = now.filter((q) => q.kind === "match").sort((a, b) => +new Date(a.startsAt ?? a.at) - +new Date(b.startsAt ?? b.at));
-  const rest = now.filter((q) => q.kind !== "match");
-  const admin = s.me.role === "admin";
-  const noResult = admin ? s.questions.filter((q) => q.kind === "match" && !q.cancelled && !q.result && q.startsAt && !future(q.startsAt)).slice(0, 2) : [];
-  const { won, lost, tied } = s.record;
+  const admin = s.me.role === "admin", { won, lost, tied } = s.record;
+  // a match being played comes first, then the next one
+  const matches = s.matches.filter(current).sort((a, b) => Number(stage(b) === "live") - Number(stage(a) === "live") || byStart(a, b));
+  const open = s.questions.filter((q) => q.open && q.kind !== "match"), past = s.questions.filter((q) => !q.open && q.kind !== "match").slice(0, 8);
+  const noResult = admin ? s.matches.filter((m) => !m.cancelled && !m.result && !current(m)).slice(0, 2) : [];
   return <>
     <header className="top"><div><h1>{s.team.name}</h1>{won + lost + tied > 0 && <p>{won} won, {lost} lost{tied > 0 && `, ${tied} tied`}</p>}</div><a href="#team">{s.members.length} {s.members.length === 1 ? "player" : "players"}</a></header>
     <div className="page">
       <SetupCard register={() => registerPhone(backend, s.me.id)} />
-      {matches[0] ? <Ticket q={matches[0]} s={s} hero /> : <div className="ticket hero none"><Ball /><div className="fixture"><div><h2>No match planned</h2><p>{admin ? "Tap + to ask the team about the next one." : "You'll get an alert when the captain asks about the next one."}</p></div></div></div>}
-      {matches.slice(1).map((q) => <Ticket key={q.id} q={q} s={s} />)}
-      {noResult.map((q) => <a key={q.id} className="nudge" href={`#q-${q.id}`}><b>How did it go?</b> Add the result of {q.title}.</a>)}
-      {rest.length > 0 && <section><h3>Also open</h3><div className="rows">{rest.map((q) => <Row key={q.id} q={q} s={s} />)}</div></section>}
-      {(() => { const past = s.questions.filter((q) => !live(q) && q.kind !== "match").slice(0, 8); return past.length > 0 && <section><h3>Earlier</h3><div className="rows">{past.map((q) => <Row key={q.id} q={q} s={s} />)}</div></section>; })()}
+      {matches[0] ? <Ticket m={matches[0]} s={s} hero /> : <div className="ticket hero none"><Ball /><div className="fixture"><div><h2>No match planned</h2><p>{admin ? "Tap + to create the next one." : "You'll get an alert when the captain plans the next one."}</p></div></div></div>}
+      {matches.slice(1, 3).map((m) => <Ticket key={m.id} m={m} s={s} />)}
+      {matches.length > 3 && <a className="btn" href="#matches">See all {matches.length} matches</a>}
+      {noResult.map((m) => <a key={m.id} className="nudge" href={`#match-${m.id}`}><b>How did it go?</b> Add the result of {m.title}.</a>)}
+      {open.length > 0 && <section><h3>Also open</h3><div className="rows">{open.map((q) => <Row key={q.id} q={q} s={s} />)}</div></section>}
+      {past.length > 0 && <section><h3>Earlier</h3><div className="rows">{past.map((q) => <Row key={q.id} q={q} s={s} />)}</div></section>}
     </div>
   </>;
 }
@@ -154,91 +163,27 @@ function SetupCard({ register }: { register: () => Promise<void> }) {
     {error && <p role="alert">{error}</p>}</section>;
 }
 
-/* ---------- one question ---------- */
-const stamp = (iso: string, plus = 0) => new Date(+new Date(iso) + plus).toISOString().replace(/[-:]|\.\d+/g, "");
+/* ---------- one question that is not a match ---------- */
 function Detail({ q, s, backend, act }: { q: Question; s: State; backend: Backend; act: Act }) {
   const { note, run } = useDo(act);
   const [mine, setMine] = useState(q.notes[s.me.id] ?? "");
-  const admin = s.me.role === "admin", a = q.answers, match = q.kind === "match";
-  const waiting = a ? s.members.filter((m) => a[m.id] === undefined) : [];
-  const ahead = !q.startsAt || future(q.startsAt);
-  const squad = q.squad?.map((id) => s.members.find((m) => m.id === id)).filter((m) => !!m) ?? [];
-  const people = (list: State["members"]) => <ul className="people">{list.map((m) => <li key={m.id}><Shirt m={m} /><span>{m.name}{q.notes[m.id] && <small>{q.notes[m.id]}</small>}</span></li>)}</ul>;
-  return <><Head back={match && !live(q) ? "matches" : ""}>{KINDS[q.kind].label}</Head><div className={`page detail ${q.kind}`}>
-    <div className="lead"><h2>{q.title}</h2><Badge q={q} />
-      {q.startsAt && <div className="fixture"><DateBlock iso={q.startsAt} /><p><b>{time(q.startsAt)}</b>{q.place && <><br /><a target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q.place)}`}><I n="pin" />{q.place}</a></>}</p></div>}
-      {q.score && <p className="score">{q.score}</p>}
-      {q.detail && <p>{q.detail}</p>}
-      <p><small>{q.by ?? "A captain"}, {when(q.at)}. {q.open ? (q.closesAt ? `Answers close ${when(q.closesAt)}` : "Open") : q.cancelled ? "Cancelled" : "Answers closed"}</small></p></div>
+  const admin = s.me.role === "admin", a = q.answers, m = s.matches.find((x) => x.id === q.matchId);
+  const waiting = a ? s.members.filter((x) => a[x.id] === undefined) : [];
+  const people = (list: State["members"]) => <ul className="people">{list.map((x) => <li key={x.id}><Shirt m={x} /><span>{x.name}{q.notes[x.id] && <small>{q.notes[x.id]}</small>}</span></li>)}</ul>;
+  return <><Head back={m ? `match-${m.id}` : ""}>{KINDS[q.kind].label}</Head><div className={`page detail ${q.kind}`}>
+    <div className="lead"><h2>{q.title}</h2>{m && <p>For <a href={`#match-${m.id}`}>{m.title}</a></p>}{q.detail && <p>{q.detail}</p>}
+      <p><small>{q.by ?? "A captain"}, {when(q.at)}. {q.open ? (q.closesAt ? `Closes ${when(q.closesAt)}` : "Open") : "Closed"}</small></p></div>
     <Tally q={q} total={s.members.length} />
     {q.open && q.options.length > 1 && <Seg label="Your answer" items={q.options.map((o, i) => [i, o])} value={q.mine} pick={(i) => run(backend.answer(q.id, i), "Answer changed.")} />}
-    {q.open && q.mine !== null && q.kind !== "update" && <form className="inline" onSubmit={(e) => { e.preventDefault(); void run(backend.note(q.id, mine), "Note saved."); }}><label>Your note (optional)<input id="note" maxLength={80} placeholder="Coming 10 minutes late" value={mine} onChange={(e) => setMine(e.target.value)} /></label><button className="btn">Save</button></form>}
+    {q.open && q.mine !== null && q.kind !== "update" && <form className="inline" onSubmit={(e) => { e.preventDefault(); void run(backend.note(q.id, mine), "Note saved."); }}><label>Your note (optional)<input id="note" maxLength={80} value={mine} onChange={(e) => setMine(e.target.value)} /></label><button className="btn">Save</button></form>}
     {note}
-    {admin && match && !q.cancelled && !ahead && <ResultForm q={q} save={(r, score) => run(backend.result(q.id, r, score), "Result saved.")} />}
-    {squad.length > 0 && !q.cancelled && <section className="squad"><h3>Playing XI</h3><ol>{squad.map((m) => <li key={m.id}><Shirt m={m} /><span>{m.name}<small>{a?.[m.id] !== 0 ? <b>Dropped out</b> : m.skill}</small></span></li>)}</ol>
-      <a className="btn" target="_blank" rel="noreferrer" href={wa(`Playing XI: ${q.title}\n${q.startsAt ? when(q.startsAt) : ""}${q.place ? `, ${q.place}` : ""}\n\n${squad.map((m, i) => `${i + 1}. ${m.name}`).join("\n")}`)}>Share the XI on WhatsApp</a></section>}
-    {match && ahead && !q.cancelled && q.startsAt && <a className="btn" target="_blank" rel="noreferrer" href={`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${s.team.name}: ${q.title}`)}&dates=${stamp(q.startsAt)}/${stamp(q.startsAt, 108e5)}&location=${encodeURIComponent(q.place)}`}>Add to Google Calendar</a>}
-    {admin && match && !q.cancelled && ahead && <PickSquad key={String(q.squad)} q={q} s={s} send={(ids) => run(backend.announce(q.id, ids), "Playing XI sent to everyone.")} />}
     {waiting.length > 0 && q.open && <section><h3>Waiting ({waiting.length})</h3>{people(waiting)}
-      {admin && <div className="acts"><button className="main" onClick={() => run(backend.remind(q.id), "Reminder sent.")}>Remind them now</button><a className="btn" target="_blank" rel="noreferrer" href={wa(`${q.title}\nStill waiting for: ${waiting.map((m) => m.name).join(", ")}\nPlease open the ${APP_NAME} app and answer.`)}>Share on WhatsApp</a></div>}</section>}
-    {a && q.options.map((o, i) => { const l = s.members.filter((m) => a[m.id] === i); return l.length > 0 && <section key={i}><h3>{o} ({l.length})</h3>{people(l)}</section>; })}
+      {admin && <div className="acts"><button className="main" onClick={() => run(backend.remind(q.id), "Reminder sent.")}>Remind them now</button><a className="btn" target="_blank" rel="noreferrer" href={wa(`${q.title}\nStill waiting for: ${waiting.map((x) => x.name).join(", ")}\nPlease open the ${APP_NAME} app and answer.`)}>Share on WhatsApp</a></div>}</section>}
+    {a && q.options.map((o, i) => { const l = s.members.filter((x) => a[x.id] === i); return l.length > 0 && <section key={i}><h3>{o} ({l.length})</h3>{people(l)}</section>; })}
     {!a && <p>Only captains can see who is contributing.</p>}
-    {admin && <section className="tools">
-      {a && q.open && q.kind !== "update" && <AnswerFor q={q} s={s} send={(m, i) => run(backend.answerFor(q.id, m, i), "Saved.")} />}
-      {match && !q.cancelled && ahead && <a className="btn" href={`#edit-${q.id}`}>Change time, ground or details</a>}
-      {q.open && <button className="btn" onClick={() => run(backend.close(q.id))}>{match ? "Stop taking answers" : "Close this question"}</button>}
-      {match && !q.cancelled && ahead && <Sure label="Cancel this match" yes="Yes, cancel and tell everyone" no="Keep the match" run={() => run(backend.cancel(q.id), "Cancelled. Everyone has been told.")} />}</section>}
+    {admin && q.open && <section className="tools">{a && q.kind !== "update" && <AnswerFor q={q} s={s} send={(x, i) => run(backend.answerFor(q.id, x, i), "Saved.")} />}
+      <button className="btn" onClick={() => run(backend.close(q.id))}>Close this question</button></section>}
   </div></>;
-}
-
-/* ---------- ask, and change a match ---------- */
-const local = (iso: string) => { const d = new Date(iso); return new Date(+d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
-function Edit({ q, send }: { q: Question; send: (m: MatchEdit) => Promise<void> }) {
-  const [title, setTitle] = useState(q.title), [starts, setStarts] = useState(q.startsAt ? local(q.startsAt) : ""), [place, setPlace] = useState(q.place), [detail, setDetail] = useState(q.detail), [again, setAgain] = useState(false);
-  const [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const submit = async (e: FormEvent) => { e.preventDefault(); setBusy(true); setError(""); try { await send({ title, detail, startsAt: new Date(starts).toISOString(), place, again }); } catch (x) { setError(msg(x)); setBusy(false); } };
-  return <><Head back={"q-" + q.id}>Change the match</Head><form className="page" onSubmit={submit}>
-    <label>Match<input id="edit-title" required minLength={2} maxLength={90} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-    <label>Match starts<input id="edit-starts" type="datetime-local" required value={starts} onChange={(e) => setStarts(e.target.value)} /></label>
-    <label>Ground (optional)<input id="edit-place" maxLength={80} value={place} onChange={(e) => setPlace(e.target.value)} /></label>
-    <label>Details (optional)<textarea id="edit-detail" rows={3} maxLength={400} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
-    <label className="tick"><input type="checkbox" id="edit-again" checked={again} onChange={(e) => setAgain(e.target.checked)} />Ask everyone again</label>
-    <p><small>{again ? "Clears every answer and the playing XI, then asks the whole team again." : "Answers stay. Everyone gets an update with the new time and ground."}</small></p>
-    {error && <p role="alert">{error}</p>}
-    <button className="main" disabled={busy}>{busy ? "Saving…" : "Save and tell everyone"}</button>
-  </form></>;
-}
-function Ask({ send }: { send: (d: Draft) => Promise<void> }) {
-  const [kind, setKind] = useState<Kind>("match");
-  const [title, setTitle] = useState(""); const [detail, setDetail] = useState("");
-  const [own, setOwn] = useState(["Yes", "No"]); const [by, setBy] = useState(""); const [remind, setRemind] = useState(60);
-  const [starts, setStarts] = useState(""); const [place, setPlace] = useState(() => { try { return localStorage.getItem("tc-ground") ?? ""; } catch { return ""; } }); const [unsure, setUnsure] = useState(false);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const match = kind === "match";
-  const submit = async (e: FormEvent) => {
-    e.preventDefault(); setBusy(true); setError("");
-    try {
-      await send({ kind, title: title.trim(), detail: detail.trim(), remind, closesAt: by ? new Date(by).toISOString() : null,
-        options: kind === "other" ? own.map((o) => o.trim()).filter(Boolean) : match && unsure ? [...KINDS.match.options, "Not sure yet"] : KINDS[kind].options,
-        startsAt: match && starts ? new Date(starts).toISOString() : null, place: match ? place.trim() : "" });
-      if (match) try { localStorage.setItem("tc-ground", place.trim()); } catch { /* private mode */ }
-    } catch (x) { setError(msg(x)); setBusy(false); }
-  };
-  return <><Head>Ask the team</Head><form className="page" onSubmit={submit}>
-    <Seg cls="kinds" label="Type" items={(Object.keys(KINDS) as Kind[]).map((k) => [k, <><I n={KINDS[k].icon} />{KINDS[k].label}</>])} value={kind} pick={setKind} />
-    <label>{kind === "update" ? "Update" : match ? "Match" : "Question"}<input id="ask-title" required minLength={2} maxLength={90} value={title} placeholder={KINDS[kind].hint} onChange={(e) => setTitle(e.target.value)} /></label>
-    {match && <><label>Match starts<input id="ask-starts" type="datetime-local" required value={starts} onChange={(e) => setStarts(e.target.value)} /></label>
-      <label>Ground (optional)<input id="ask-place" maxLength={80} value={place} onChange={(e) => setPlace(e.target.value)} /></label></>}
-    <label>Details (optional)<textarea id="ask-detail" rows={3} maxLength={400} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
-    {kind === "other" ? <fieldset><legend>Answers they can pick</legend>{own.map((o, i) => <input key={i} id={`ask-o${i}`} aria-label={`Answer ${i + 1}`} required={i < 2} maxLength={30} value={o} onChange={(e) => setOwn(own.map((x, j) => (j === i ? e.target.value : x)))} />)}
-      {own.length < 4 && <button type="button" className="link" onClick={() => setOwn([...own, ""])}>Add an answer</button>}</fieldset>
-      : <p>They tap: <b>{KINDS[kind].options.join(" or ")}</b></p>}
-    {match && <label className="tick"><input type="checkbox" id="ask-unsure" checked={unsure} onChange={(e) => setUnsure(e.target.checked)} />Also allow "Not sure yet"</label>}
-    <label>{match ? "Answer by (optional, or until the match starts)" : "Answer by (optional)"}<input id="ask-by" type="datetime-local" value={by} onChange={(e) => setBy(e.target.value)} /></label>
-    <label>Remind until they answer<select id="ask-remind" value={remind} onChange={(e) => setRemind(+e.target.value)}><option value={30}>Every 30 minutes</option><option value={60}>Every hour</option><option value={180}>Every 3 hours</option><option value={0}>No reminders</option></select></label>
-    {error && <p role="alert">{error}</p>}
-    <button className="main" disabled={busy}>{busy ? "Sending…" : "Send to everyone"}</button>
-  </form></>;
 }
 
 /* ---------- first screen ---------- */
