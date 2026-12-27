@@ -9,7 +9,7 @@ export function DemoShell() {
     <div className="demo">
       <header>
         <h1>Church Guys app demo</h1>
-        <p>Arun can't use the app until he answers. As captain, you can ask the team, pick the playing XI or cancel a match.</p>
+        <p>Arun can't use the app until he answers. As captain, you can ask the team, pick the playing XI, record results and change the team colour.</p>
         <div className="seg" role="group" aria-label="Whose phone">
           <button aria-pressed={who === "m1"} onClick={() => pick("m1")}>Arun's phone</button>
           <button aria-pressed={who === "m0"} onClick={() => pick("m0")}>Captain's phone</button>

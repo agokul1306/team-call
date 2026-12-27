@@ -1,0 +1,89 @@
+import { useState, type CSSProperties, type ReactNode } from "react";
+import type { Color, Kind, Member, Question, State } from "./types";
+
+export const KINDS: Record<Kind, { label: string; options: string[]; hint: string; icon: Icon }> = {
+  match: { label: "Match", options: ["In", "Out"], hint: "Match vs Royals CC", icon: "bat" },
+  money: { label: "Collection", options: ["I'm contributing", "Not this time"], hint: "New match balls: ₹200 each", icon: "coin" },
+  update: { label: "Update", options: ["Got it"], hint: "Net practice moved to 5:30 pm", icon: "horn" },
+  other: { label: "Other", options: ["Yes", "No"], hint: "Team dinner on Saturday?", icon: "ask" },
+};
+export const COLORS: Record<Color, string> = { cherry: "#a80f28", royal: "#17439b", green: "#0e6340", orange: "#b4470c", purple: "#5f2a9a", black: "#26262b" };
+
+const PATHS = {
+  home: "M4 11 12 4l8 7v9h-5v-6H9v6H4z", list: "M5 5h14v15H5zM5 10h14M9 3v4M15 3v4", team: "M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.700 3.500 5.500",
+  me: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c.6-4.500 3.500-7 8-7s7.400 2.500 8 7", plus: "M12 5v14M5 12h14", back: "M15 5l-7 7 7 7", yes: "M5 13l4.500 4.500L19 7", no: "M6 6l12 12M18 6 6 18",
+  bat: "M14 10 20 4M15.500 11.500 8 19c-1.200 1.200-2.800 1.200-3.700.3-1-1-.9-2.600.3-3.700L12.500 8z", coin: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 8h6M9 11h6M9 8c5 0 5 6 0 6l4.500 4", horn: "M4 10v4h3l9 4V6L7 10zM19 9.500c1 1.500 1 3.500 0 5M8 14.500 9.500 20",
+  ask: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.500 9.500c.3-3 5-2.800 5 0 0 1.800-2.500 2-2.500 4M12 16.700v.1", pin: "M12 21c4.500-5 6.500-8 6.500-11a6.500 6.500 0 0 0-13 0c0 3 2 6 6.500 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", next: "M9 5l7 7-7 7",
+} as const;
+export type Icon = keyof typeof PATHS;
+export const I = ({ n }: { n: Icon }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[n]} /></svg>;
+
+export const Ball = () => <svg className="ball" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="98" />
+  <g fill="none"><path className="seam" d="M62 9C104 62 104 138 62 191M84 3c42 58 42 136 0 194" /><path className="stitch" d="M50 14c42 54 42 118 0 172M97 1c42 60 42 138 0 198" /></g></svg>;
+
+const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString("en-IN", o);
+export const when = (iso: string) => fmt(iso, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+export const time = (iso: string) => fmt(iso, { hour: "numeric", minute: "2-digit" });
+export const future = (iso: string | null) => !!iso && +new Date(iso) > Date.now();
+// A match stays "live" until it starts, even after answers close.
+export const live = (q: Question) => q.open || (!q.cancelled && future(q.startsAt));
+export function countdown(iso: string) {
+  const min = Math.round((+new Date(iso) - Date.now()) / 6e4);
+  if (min < 0) return "Started";
+  if (min < 60) return `Starts in ${min} min`;
+  const days = Math.round((new Date(iso).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  return days === 0 ? `Today, in ${Math.round(min / 60)} h` : days === 1 ? "Tomorrow" : `In ${days} days`;
+}
+export const msg = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
+export const go = (hash = "") => { location.hash = hash; };
+export const wa = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
+export const count = (q: Question, i: number) => (q.answers ? Object.values(q.answers).filter((a) => a === i).length : 0);
+
+export function DateBlock({ iso }: { iso: string }) {
+  return <time className="date" dateTime={iso}><span>{fmt(iso, { weekday: "short" })}</span><b>{fmt(iso, { day: "numeric" })}</b><span>{fmt(iso, { month: "short" })}</span></time>;
+}
+export const Shirt = ({ m }: { m: Member }) => <span className="shirt" aria-hidden="true">{m.shirt ?? m.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</span>;
+
+export function Tally({ q, total }: { q: Question; total: number }) {
+  if (!q.answers) return <p className="tally">{q.answered} of {total} answered</p>;
+  const wait = Math.max(0, total - q.answered);
+  return <>
+    {q.kind === "match" ? <div className="eleven" role="img" aria-label={`${count(q, 0)} of 11 players in`}>{Array.from({ length: 11 }, (_, i) => <i key={i} className={i < count(q, 0) ? "on" : ""} />)}</div>
+      : <div className="bar" aria-hidden="true">{q.options.map((_, i) => <i key={i} style={{ width: `${(count(q, i) / Math.max(total, 1)) * 100}%` }} />)}</div>}
+    <p className="tally">{q.options.map((o, i) => <span key={i}><b>{count(q, i)}</b> {o}</span>)}{q.open && <span><b>{wait}</b> waiting</span>}</p>
+  </>;
+}
+
+const RESULT = { won: "Won", lost: "Lost", tied: "Tied", off: "No result" } as const;
+export const Badge = ({ q }: { q: Question }) => q.cancelled ? <em className="badge">Cancelled</em> : q.result ? <em className={`badge ${q.result}`}>{RESULT[q.result]}</em> : null;
+
+export function Ticket({ q, s, hero }: { q: Question; s: State; hero?: boolean }) {
+  return <a className={hero ? "ticket hero" : "ticket"} href={`#q-${q.id}`}>
+    {hero && <Ball />}
+    <div className="fixture">{q.startsAt && <DateBlock iso={q.startsAt} />}<div><h2>{q.title}</h2>
+      {q.startsAt && <p>{time(q.startsAt)}{q.place && `, ${q.place}`}</p>}{q.startsAt && <strong>{countdown(q.startsAt)}</strong>}</div></div>
+    <div className="stub"><Tally q={q} total={s.members.length} />{q.mine !== null && <p className="mine">You: <b>{q.options[q.mine]}</b></p>}</div>
+  </a>;
+}
+export function Row({ q, s }: { q: Question; s: State }) {
+  return <a className="row" href={`#q-${q.id}`}><span className={`chip ${q.kind}`}><I n={KINDS[q.kind].icon} /></span>
+    <span><b>{q.title}</b><small>{q.kind === "match" && q.startsAt ? `${when(q.startsAt)}${q.score && `. ${q.score}`}` : q.open ? `${q.answered} of ${s.members.length} answered` : when(q.at)}</small></span>
+    <Badge q={q} /><I n="next" /></a>;
+}
+
+export type Act = (p: Promise<void>) => Promise<void>;
+export function useDo(act: Act) {
+  const [error, setError] = useState(""); const [done, setDone] = useState("");
+  return { note: error ? <p role="alert">{error}</p> : done ? <p role="status">{done}</p> : null,
+    run: async (p: Promise<void>, ok = "") => { setError(""); setDone(""); try { await act(p); setDone(ok); return true; } catch (e) { setError(msg(e)); return false; } } };
+}
+export const Head = ({ children, back = "" }: { children: ReactNode; back?: string }) => <header className="top"><a href={`#${back}`} aria-label="Back"><I n="back" /></a><h1>{children}</h1></header>;
+export function Seg<T extends string | number>({ label, items, value, pick, cls = "" }: { label: string; items: [T, ReactNode][]; value: T | null; pick: (v: T) => void; cls?: string }) {
+  return <div className={`seg ${cls}`} style={{ "--n": items.length } as CSSProperties} role="group" aria-label={label}>{items.map(([v, text]) => <button type="button" key={v} aria-pressed={value === v} onClick={() => pick(v)}>{text}</button>)}</div>;
+}
+// Asks once more before something that cannot be undone.
+export function Sure({ label, yes, no, run }: { label: string; yes: string; no: string; run: () => void }) {
+  const [sure, setSure] = useState(false);
+  return sure ? <div className="acts"><button type="button" className="main" onClick={() => { setSure(false); run(); }}>{yes}</button><button type="button" className="btn" onClick={() => setSure(false)}>{no}</button></div>
+    : <button type="button" className="btn" onClick={() => setSure(true)}>{label}</button>;
+}

@@ -124,6 +124,12 @@ public class TeamAlertPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void test(PluginCall call) {
+        AskService.test(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
     public void clear(PluginCall call) {
         String qid = call.getString("qid");
         if (qid != null) getContext().getSystemService(NotificationManager.class).cancel(qid, 1);

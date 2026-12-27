@@ -52,7 +52,14 @@ alter table public.questions
   add column if not exists starts_at timestamptz,            -- matches only
   add column if not exists place text not null default '',
   add column if not exists cancelled boolean not null default false,
-  add column if not exists squad uuid[];
+  add column if not exists squad uuid[],
+  add column if not exists result text check (result in ('won', 'lost', 'tied', 'off')),
+  add column if not exists score text not null default '';
+alter table public.teams add column if not exists color text not null default 'cherry';
+alter table public.members
+  add column if not exists shirt int check (shirt between 0 and 999),
+  add column if not exists skill text not null default '';
+alter table public.answers add column if not exists note text not null default '' check (char_length(note) <= 80);
 create table if not exists public.alerts (                   -- short notes to captains, waiting to be sent
   id uuid primary key default gen_random_uuid(),
   question_id uuid not null references public.questions on delete cascade,
@@ -131,21 +138,32 @@ begin
   select * into t from public.teams where id = m.team_id;
   return jsonb_build_object(
     'me', jsonb_build_object('id', m.id, 'name', m.name, 'role', m.role),
-    'team', jsonb_build_object('name', t.name, 'code', t.code),
-    'members', (select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'role', role) order by role, lower(name))
-                from public.members where team_id = m.team_id),
+    'team', jsonb_build_object('name', t.name, 'code', t.code, 'color', t.color),
+    'record', (select jsonb_build_object('won', count(*) filter (where result = 'won'), 'lost', count(*) filter (where result = 'lost'),
+                 'tied', count(*) filter (where result = 'tied')) from public.questions where team_id = m.team_id and kind = 'match'),
+    'members', (select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'role', p.role, 'shirt', p.shirt, 'skill', p.skill,
+                  -- matches already played since this player joined, how many they said In to, and how often they were picked
+                  'matches', g.n, 'in', g.said_in, 'picked', g.picked) order by p.role, lower(p.name))
+                from public.members p cross join lateral (
+                  select count(*) n, count(*) filter (where a.choice = 0) said_in, count(*) filter (where p.id = any (q.squad)) picked
+                  from public.questions q left join public.answers a on a.question_id = q.id and a.member_id = p.id
+                  where q.team_id = m.team_id and q.kind = 'match' and not q.cancelled and q.starts_at between p.joined_at and now()) g
+                where p.team_id = m.team_id),
     'questions', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', q.id, 'kind', q.kind, 'title', q.title, 'detail', q.detail, 'options', q.options,
         'by', (select name from public.members where id = q.created_by),
         'at', q.created_at, 'closesAt', q.closes_at, 'open', public.tc_open(q),
         'startsAt', q.starts_at, 'place', q.place, 'cancelled', q.cancelled, 'squad', q.squad,
+        'result', q.result, 'score', q.score,
         'remind', q.remind_minutes, 'lastSentAt', q.last_sent_at,
         'mine', (select choice from public.answers where question_id = q.id and member_id = m.id),
         'answered', (select count(*) from public.answers where question_id = q.id),
         -- money answers are private: players only see their own
         'answers', case when m.role = 'admin' or q.kind <> 'money' then coalesce(
-          (select jsonb_object_agg(member_id, choice) from public.answers where question_id = q.id), '{}'::jsonb) end
+          (select jsonb_object_agg(member_id, choice) from public.answers where question_id = q.id), '{}'::jsonb) end,
+        'notes', case when m.role = 'admin' or q.kind <> 'money' then coalesce(
+          (select jsonb_object_agg(member_id, note) from public.answers where question_id = q.id and note <> ''), '{}'::jsonb) else '{}'::jsonb end
       ) order by q.created_at desc)
       from (select * from public.questions where team_id = m.team_id order by created_at desc limit 60) q), '[]'::jsonb));
 end $$;
@@ -291,6 +309,71 @@ begin
   update public.members set name = trim(my_name) where id = m.id;
 end $$;
 
+create or replace function public.save_me(my_name text, shirt int, skill text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := public.tc_me();
+begin
+  if save_me.shirt is not null and save_me.shirt not between 0 and 999 then raise exception 'Shirt numbers go from 0 to 999.'; end if;
+  if save_me.skill not in ('', 'Batter', 'Bowler', 'All-rounder', 'Keeper') then raise exception 'Pick one of the roles.'; end if;
+  perform public.rename_me(my_name);
+  update public.members p set shirt = save_me.shirt, skill = save_me.skill where p.id = m.id;
+end $$;
+
+create or replace function public.set_color(new_color text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := public.tc_admin();
+begin
+  if new_color not in ('cherry', 'royal', 'green', 'orange', 'purple', 'black') then raise exception 'Pick one of the colours.'; end if;
+  update public.teams set color = new_color where id = m.team_id;
+end $$;
+
+-- "Coming 10 minutes late", next to your own answer.
+create or replace function public.add_note(qid uuid, note text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := public.tc_me();
+begin
+  if char_length(trim(add_note.note)) > 80 then raise exception 'Keep the note under 80 letters.'; end if;
+  update public.answers a set note = trim(add_note.note) where a.question_id = qid and a.member_id = m.id;
+  if not found then raise exception 'Answer first, then add a note.'; end if;
+end $$;
+
+create or replace function public.set_result(qid uuid, result text, score text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := public.tc_admin();
+begin
+  if set_result.result not in ('won', 'lost', 'tied', 'off') then raise exception 'Pick a result.'; end if;
+  if char_length(set_result.score) > 80 then raise exception 'Keep the score under 80 letters.'; end if;
+  update public.questions q set result = set_result.result, score = trim(set_result.score), closed = true
+  where q.id = qid and q.team_id = m.team_id and q.kind = 'match' and not q.cancelled and (q.starts_at is null or q.starts_at <= now());
+  if not found then raise exception 'You can add the result once the match has started.'; end if;
+end $$;
+
+-- Change a match. ask_again clears every answer and asks the whole team from the start; otherwise they get an update.
+create or replace function public.edit_match(qid uuid, title text, detail text, starts_at timestamptz, place text, ask_again boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := public.tc_admin(); q public.questions;
+begin
+  select * into q from public.questions x where x.id = qid and x.team_id = m.team_id and x.kind = 'match' and not x.cancelled;
+  if q.id is null then raise exception 'This match is not on.'; end if;
+  if edit_match.starts_at is null or edit_match.starts_at <= now() then raise exception 'The match time is already over.'; end if;
+  if char_length(edit_match.place) > 80 then raise exception 'Keep the ground name under 80 letters.'; end if;
+  update public.questions x set title = trim(edit_match.title), detail = trim(edit_match.detail), place = trim(edit_match.place),
+    starts_at = edit_match.starts_at,
+    -- keep an earlier answer-by time only while it is still ahead of us
+    closes_at = case when q.closes_at < q.starts_at and q.closes_at > now() then least(q.closes_at, edit_match.starts_at) else edit_match.starts_at end,
+    closed = case when ask_again then false else x.closed end,
+    squad = case when ask_again then null else x.squad end,
+    last_sent_at = case when ask_again then null else x.last_sent_at end
+  where x.id = qid;
+  if ask_again then
+    delete from public.answers a where a.question_id = qid;
+  else
+    perform public.tc_tell(m, 'Match changed: ' || trim(edit_match.title),
+      to_char(edit_match.starts_at at time zone 'Asia/Kolkata', 'FMDy, FMDD Mon, FMHH12:MI am')
+      || case when trim(edit_match.place) <> '' then ', ' || trim(edit_match.place) else '' end);
+  end if;
+end $$;
+
 create or replace function public.leave_team() returns void
 language plpgsql security definer set search_path = '' as $$
 declare m public.members := public.tc_me();
@@ -367,6 +450,8 @@ revoke execute on function
   public.create_team(text, text), public.join_team(text, text),
   public.ask(text, text, text, text[], timestamptz, int, timestamptz, text), public.answer_for(uuid, uuid, int),
   public.announce_squad(uuid, uuid[]), public.cancel_match(uuid), public.rename_me(text), public.leave_team(), public.answer(uuid, int),
+  public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.set_result(uuid, text, text),
+  public.edit_match(uuid, text, text, timestamptz, text, boolean),
   public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.remove_member(uuid),
   public.new_code(), public.register_device(text, text, jsonb), public.claim_due(), public.drop_devices(text[])
 from public, anon, authenticated;
@@ -374,6 +459,8 @@ grant execute on function
   public.state(), public.create_team(text, text), public.join_team(text, text),
   public.ask(text, text, text, text[], timestamptz, int, timestamptz, text), public.answer_for(uuid, uuid, int),
   public.announce_squad(uuid, uuid[]), public.cancel_match(uuid), public.rename_me(text), public.leave_team(), public.answer(uuid, int),
+  public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.set_result(uuid, text, text),
+  public.edit_match(uuid, text, text, timestamptz, text, boolean),
   public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.remove_member(uuid),
   public.new_code(), public.register_device(text, text, jsonb)
 to authenticated;

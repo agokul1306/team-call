@@ -7,7 +7,10 @@ import { App } from "./App";
 import { realBackend } from "./backend";
 import { SUPABASE_KEY, SUPABASE_URL } from "./config";
 import { DemoShell } from "./DemoShell";
+import { getLook, setLook } from "./look";
 import { isDemo } from "./phone";
+
+if (getLook() !== "auto") setLook(getLook());
 
 const root = createRoot(document.getElementById("root")!);
 if (isDemo) root.render(<DemoShell />);

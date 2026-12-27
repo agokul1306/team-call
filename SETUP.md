@@ -42,8 +42,8 @@ You need free accounts on **GitHub**, **Supabase** and **Firebase**, plus the `t
 
 ## 5. Start your team
 1. Install the app on your own phone and choose **Create a team**. That makes you a captain.
-2. Tap the player count, then **Invite on WhatsApp**.
-3. Make one more person a captain. If you lose your phone, they can remove your old entry and make you captain again.
+2. Open the **Team** tab, then tap **Invite on WhatsApp**.
+3. In the Team tab, tap a player to make one more person a captain. If you lose your phone, they can remove your old entry and make you captain again.
 
 **Android players:** open the APK link, allow the install, join with the code, then tap Allow for each item in the yellow box.
 - If "Appear on top" is greyed out: long-press the app icon > App info > the three-dot menu > **Allow restricted settings**. Then try again.

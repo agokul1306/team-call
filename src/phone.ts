@@ -11,6 +11,7 @@ interface TeamAlert {
   token(): Promise<{ token: string }>;
   takeLaunch(): Promise<Launch>;
   clear(o: { qid: string }): Promise<void>;
+  test(): Promise<void>;
   addListener(e: "alert", f: () => void): Promise<PluginListenerHandle>;
 }
 const native = registerPlugin<TeamAlert>("TeamAlert");
@@ -59,6 +60,7 @@ export async function takeLaunch(): Promise<Launch> {
   history.replaceState(null, "", location.pathname);
   return { qid: p.get("qid")!, pick: p.has("pick") ? Number(p.get("pick")) : undefined };
 }
+export const testAlert = () => native.test();
 export async function clearAlert(qid: string) {
   if (isAndroidApp) return native.clear({ qid });
   if (webPush) for (const n of await (await navigator.serviceWorker.ready).getNotifications({ tag: qid })) n.close();
@@ -84,7 +86,7 @@ export function ring() {
   if (isAndroidApp) return;
   stopRing();
   navigator.vibrate?.([700, 300, 700, 500, 700, 300, 700]); // iPhone has no web vibration
-  if (!audio || !horn) return;
+  if (!audio || !horn) { if (audio) setTimeout(() => { if (horn && !playing) ring(); }, 700); return; } // first tap: still loading
   void audio.resume();
   playing = audio.createBufferSource();
   playing.buffer = horn; playing.connect(audio.destination); playing.start();
