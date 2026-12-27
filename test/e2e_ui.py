@@ -89,7 +89,8 @@ with sync_playwright() as p:
         cap.goto(U+'#matches'); cap.reload(); cap.click(f'.ticket >> text=vs {opp} >> nth=0'); cap.click('.flow button >> nth=1'); cap.wait_for_selector('text=Said Out: Out of town', state='attached')
         cap.goto(U+'#alert'); cap.click('.kinds >> text="Collection"'); cap.fill('#ask-title','Balls: ₹200 each'); cap.click('text=Send to everyone'); cap.wait_for_selector('.block >> text=Balls'); cap.click('.picks button >> nth=0'); cap.wait_for_selector('.block', state='detached')
         new.wait_for_selector('.block >> text=Balls', timeout=40000); new.click('.picks button >> nth=0'); new.wait_for_selector('.block', state='detached')
-        cap.goto(U); cap.reload(); cap.click('.row >> text=Balls'); cap.wait_for_selector('.paid >> text=of ₹400 collected'); cap.click('.paid li button >> nth=0'); cap.wait_for_selector('.paid h3 >> text=₹200'); cap.wait_for_selector('.paid [aria-pressed=true]')
+        new.goto(U); new.reload(); new.wait_for_selector('.last5'); new.wait_for_selector('.season'); assert not new.locator('.row >> text=Balls').count(); new.wait_for_selector('.tabs .dot'); new.click('.tabs >> text=Alerts'); new.wait_for_selector('.row >> text=Balls'); new.click('.tabs >> text=Home'); new.wait_for_selector('.mates'); assert not new.locator('.tabs .dot').count()
+        cap.goto(U+'#alerts'); cap.reload(); cap.click('.row >> text=Balls'); cap.wait_for_selector('.paid >> text=of ₹400 collected'); cap.click('.paid li button >> nth=0'); cap.wait_for_selector('.paid h3 >> text=₹200'); cap.wait_for_selector('.paid [aria-pressed=true]')
         # opens without signal
         cap.goto(U); cap.wait_for_selector('.hero'); cap.wait_for_timeout(500); cc.set_offline(True); cap.reload(); cap.wait_for_selector('.hero'); cc.set_offline(False)
     assert not errs, errs

@@ -6,8 +6,8 @@ import { AnswerFor, Matches, Me, Team, TeamEdit } from "./screens";
 import { AppAdmin, Start, Waiting } from "./start";
 import { clearAlert, isAndroidApp, isDemo, onAlert, openSetup, registerPhone, ring, setupStatus, stopRing, takeLaunch, type Setup } from "./phone";
 import { useUpdate } from "./update";
-import type { Backend, HomeData, Match, Question, State } from "./types";
-import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, KINDS, msg, Row, runs, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon, Crest, Logo } from "./ui";
+import type { Backend, HomeData, Kind, Match, Question, State } from "./types";
+import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, KINDS, msg, Row, plural, runs, see, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon, Crest, Logo, unseen } from "./ui";
 
 const store = { get: () => { try { const h = JSON.parse(localStorage.getItem("tc-home") || "null") as HomeData | null; return h?.state?.matches ? h : undefined; } catch { return undefined; } },
   set: (h: HomeData | null) => { try { localStorage.setItem("tc-home", JSON.stringify(h)); } catch { /* private mode */ } } };
@@ -85,10 +85,10 @@ export function App({ backend }: { backend: Backend }) {
   const q = page === "q" ? state.questions.find((x) => x.id === id) : undefined;
   const m = state.matches.find((x) => x.id === (q?.kind === "match" ? q.matchId : ["match", "edit", "alert"].includes(page) ? id : ""));
   const p = { s: state, backend, act };
-  const tabs: [string, string, Icon][] = [["", "Home", "home"], ["matches", "Matches", "list"], ["team", "Team", "team"], ["me", "Me", "me"]];
-  const tab = route === "app" ? "me" : route === "team-edit" ? "team" : tabs.some(([r]) => r === route) ? route : page === "match" || page === "series" ? "matches" : id || route === "new" || route === "new-again" || route === "plus" || route === "alert" ? "-" : "";
+  const tabs: [string, string, Icon][] = [["", "Home", "home"], ["matches", "Matches", "list"], ["alerts", "Alerts", "bell"], ["me", "Me", "me"]];
+  const tab = route === "app" ? "me" : route === "team" || route === "team-edit" ? "" : page === "q" ? "alerts" : tabs.some(([r]) => r === route) ? route : page === "match" || page === "series" ? "matches" : id || route === "new" || route === "new-again" || route === "plus" || route === "alert" ? "-" : "";
   const making = admin && (page === "new" || page === "new-again" || page === "add" || page === "alert" || page === "edit" || page === "plus");
-  const link = ([r, label, icon]: [string, string, Icon]) => <a key={r} href={`#${r}`} aria-current={tab === r ? "page" : undefined}><I n={icon} />{label}</a>;
+  const link = ([r, label, icon]: [string, string, Icon]) => <a key={r} href={`#${r}`} aria-current={tab === r ? "page" : undefined}><I n={icon} />{r === "alerts" && tab !== r && unseen(state) && <i className="dot" aria-label="New" />}{label}</a>;
   return (
     <main className="app">
       {error && <p className="banner" role="alert">{error}</p>}
@@ -102,6 +102,7 @@ export function App({ backend }: { backend: Backend }) {
         : route === "app" && boss ? <AppAdmin boss={boss} backend={backend} act={act} />
         : route === "team-edit" && state.me.role === "admin" ? <TeamEdit {...p} />
         : route === "matches" ? <Matches s={state} />
+        : route === "alerts" ? <Alerts s={state} />
         : route === "team" ? <Team {...p} />
         : route === "me" ? <Me {...p} boss={boss} />
         : <Home s={state} backend={backend} act={act} asks={boss?.requests.length ?? 0} />}
@@ -173,7 +174,6 @@ function Home({ s, backend, asks, act }: { s: State; backend: Backend; asks: num
   const admin = runs(s), { won, lost, tied } = s.record, update = useUpdate();
   // a match being played comes first, then the next one
   const matches = s.matches.filter(current).sort((a, b) => Number(stage(b) === "live") - Number(stage(a) === "live") || byStart(a, b));
-  const open = s.questions.filter((q) => q.open && q.kind !== "match"), past = s.questions.filter((q) => !q.open && q.kind !== "match").slice(0, 8);
   const noResult = admin ? s.matches.filter((m) => !m.cancelled && !m.result && !current(m)).slice(0, 2) : [];
   return <>
     <header className="top homehead"><Crest name={s.team.name} us /><div><h1>{s.team.name}</h1>{won + lost + tied > 0 && <p>{won} won, {lost} lost{tied > 0 && `, ${tied} tied`}</p>}</div><a href="#team">{s.members.length} {s.members.length === 1 ? "player" : "players"}</a></header>
@@ -184,13 +184,48 @@ function Home({ s, backend, asks, act }: { s: State; backend: Backend; asks: num
       {asks > 0 && <a className="nudge" href="#app"><b>{asks === 1 ? "1 new team is" : `${asks} new teams are`} waiting.</b> Tap to approve.</a>}
       {matches[0] && s.me.role !== "player" && <NextStep key={matches[0].id} m={matches[0]} s={s} backend={backend} act={act} />}
       <FirstSteps s={s} />
-      {matches.slice(1, 3).map((m) => <Ticket key={m.id} m={m} s={s} />)}
-      {matches.length > 3 && <a className="btn" href="#matches">See all {matches.length} matches</a>}
       {noResult.map((m) => <a key={m.id} className="nudge" href={`#match-${m.id}`}><b>How did it go?</b> Add the result of {m.title}.</a>)}
-      {open.length > 0 && <section><h3>Also open</h3><div className="rows">{open.map((q) => <Row key={q.id} q={q} s={s} />)}</div></section>}
-      {past.length > 0 && <section><h3>Earlier</h3><div className="rows">{past.map((q) => <Row key={q.id} q={q} s={s} />)}</div></section>}
+      {matches.length > 1 && <section><h3>Coming up</h3><div className="rows">{matches.slice(1, 4).map((m) => <Next key={m.id} m={m} s={s} />)}</div>{matches.length > 4 && <a className="btn" href="#matches">See all {matches.length} matches</a>}</section>}
+      <Season s={s} />
+      <Form s={s} />
+      <a className="mates" href="#team"><span>{s.members.slice(0, 5).map((m) => <Shirt key={m.id} m={m} />)}</span><b>{plural(s.members.length, "player")}</b><I n="next" /></a>
     </div>
   </>;
+}
+
+function Next({ m, s }: { m: Match; s: State }) {
+  const q = s.questions.find((x) => x.id === m.qid);
+  return <a className="row" href={`#match-${m.id}`}>{m.startsAt && <DateBlock iso={m.startsAt} />}<span><b>{m.title}</b><small>{m.startsAt && time(m.startsAt)}{m.place && `, ${m.place}`}</small></span>{q && q.mine !== null && <em className="badge">{q.options[q.mine]}</em>}<I n="next" /></a>;
+}
+/** The player's own numbers. */
+function Season({ s }: { s: State }) {
+  const me = s.members.find((m) => m.id === s.me.id)!;
+  if (!(me.matches + me.runs + me.wickets)) return null;
+  return <section><h3>Your season</h3><a className="season" href="#me"><dl className="board"><div><dt>Played</dt><dd>{me.picked}</dd></div><div><dt>Runs</dt><dd>{me.runs}</dd></div><div><dt>Wickets</dt><dd>{me.wickets}</dd></div></dl>
+    {me.matches > 0 && <p>You said In to <b>{me.in} of {me.matches}</b> matches.</p>}</a></section>;
+}
+/** How the team is doing: the last five results, the last match and the best players. */
+function Form({ s }: { s: State }) {
+  const done = s.matches.filter((m) => m.result && m.result !== "off" && !m.cancelled).sort((a, b) => -byStart(a, b)), last = done[0], best = (k: "runs" | "wickets") => [...s.members].sort((a, b) => b[k] - a[k])[0];
+  if (!last) return null;
+  const bat = best("runs"), bowl = best("wickets"), { won, lost, tied } = s.record;
+  return <section><h3>Team form</h3><div className="box form"><div className="last5">{done.slice(0, 5).reverse().map((m) => <a key={m.id} href={`#match-${m.id}`} className={m.result!} aria-label={`${m.title}: ${m.result}`}>{m.result === "won" ? "W" : m.result === "lost" ? "L" : "T"}</a>)}<p><b>{Math.round((won / (won + lost + tied)) * 100)}%</b> won</p></div>
+    <a className="line" href={`#match-${last.id}`}><span><small>Last match</small>{last.title}<small>{last.score}</small></span><I n="next" /></a>
+    {bat.runs > 0 && <div className="line"><Shirt m={bat} /><span><small>Most runs</small>{bat.name}</span><b>{bat.runs}</b></div>}
+    {bowl.wickets > 0 && <div className="line"><Shirt m={bowl} /><span><small>Most wickets</small>{bowl.name}</span><b>{bowl.wickets}</b></div>}</div></section>;
+}
+
+/* ---------- every alert, in one place ---------- */
+function Alerts({ s }: { s: State }) {
+  const [show, setShow] = useState<Kind | "all">("all");
+  useEffect(() => see(s), [s]);
+  const list = s.questions.filter((q) => show === "all" || q.kind === show), open = list.filter((q) => q.open), past = list.filter((q) => !q.open).slice(0, 40);
+  const rows = (l: Question[]) => <div className="rows">{l.map((q) => <Row key={q.id} q={q} s={s} />)}</div>;
+  return <><header className="top"><h1>Alerts</h1>{runs(s) && <a href="#alert">Send one</a>}</header><div className="page">
+    <Seg label="Show" items={[["all", "All"], ["match", "Matches"], ["update", "Updates"], ["money", "Money"], ["other", "Other"]]} value={show} pick={(k) => setShow(k as Kind | "all")} />
+    {open.length > 0 && <section><h3>Open now</h3>{rows(open)}</section>}
+    {past.length > 0 && <section><h3>Earlier</h3>{rows(past)}</section>}
+    {!list.length && <p>{show === "all" ? "No alerts yet. Everything your captain sends will be kept here." : "Nothing here yet."}</p>}</div></>;
 }
 
 /* A new team's admin gets a short list until the team is ready. */
@@ -224,7 +259,7 @@ function Detail({ q, s, backend, act }: { q: Question; s: State; backend: Backen
   const admin = runs(s), a = q.answers, m = s.matches.find((x) => x.id === q.matchId);
   const waiting = a ? s.members.filter((x) => a[x.id] === undefined) : [];
   const people = (list: State["members"]) => <ul className="people">{list.map((x) => <li key={x.id}><Shirt m={x} /><span>{x.name}{q.notes[x.id] && <small>{q.notes[x.id]}</small>}</span></li>)}</ul>;
-  return <><Head back={m ? `match-${m.id}` : ""}>{KINDS[q.kind].label}</Head><div className={`page detail ${q.kind}`}>
+  return <><Head back={m ? `match-${m.id}` : "alerts"}>{KINDS[q.kind].label}</Head><div className={`page detail ${q.kind}`}>
     <div className="lead"><h2>{q.title}</h2>{m && <p>For <a href={`#match-${m.id}`}>{m.title}</a></p>}{q.detail && <p>{q.detail}</p>}
       <p><small>{q.by ?? "A captain"}, {when(q.at)}. {q.open ? (q.closesAt ? `Closes ${when(q.closesAt)}` : "Open") : "Closed"}</small></p></div>
     {q.kind === "money" && a && admin && <Paid q={q} s={s} mark={(x, yes) => run(backend.markPaid(q.id, x, yes))} />}

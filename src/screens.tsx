@@ -50,7 +50,7 @@ export function Team({ s, backend, act }: P) {
     {m.alerts === false && <em className="badge">Alerts off</em>}
     {m.matches > 0 && <span className="avail">{m.in}/{m.matches}<i style={{ width: `${(m.in / m.matches) * 100}%` }} /></span>}</>;
   const role = (m: Member, r: Role) => { const was = s.members.find((x) => x.role === "captain"); void run(backend.setRole(m.id, r), r === "captain" && was && was.id !== m.id ? `${m.name} is the captain now. ${was.name} is a player again.` : `${m.name} is now ${r === "admin" ? "an admin" : `a ${r}`}.`); };
-  return <><header className="top homehead"><Crest name={t.name} us /><h1>{t.name}</h1>{admin && <a href="#team-edit">Edit</a>}</header><div className="page">
+  return <><header className="top homehead"><a href="#" aria-label="Back"><I n="back" /></a><Crest name={t.name} us /><h1>{t.name}</h1>{admin && <a href="#team-edit">Edit</a>}</header><div className="page">
     {(t.town || t.ground || t.about) && <section className="about">{t.about && <p>{t.about}</p>}{t.town && <p><I n="pin" />{t.town}</p>}{t.ground && <p><I n="home" />Home ground: {t.ground}</p>}</section>}
     <dl className="crew"><div><dt>Admin</dt><dd>{of("admin")}</dd></div><div><dt>Captain</dt><dd>{of("captain") || "Not chosen"}</dd></div><div><dt>Scorers</dt><dd>{of("scorer") || "Not chosen"}</dd></div></dl>
     <section className="code"><p>Team code</p><strong>{t.code}</strong>
@@ -95,6 +95,6 @@ export function Me({ s, backend, act, boss }: P & { boss: Boss | null }) {
     {!isDemo && <section><h3>Alert sound</h3><button className="btn" onClick={() => { if (isAndroidApp) void testAlert(); else if (playing) stopRing(); else ring(); setPlaying(!playing); }}>{playing && !isAndroidApp ? "Stop the horn" : "Test the horn"}</button> <button className="btn" onClick={() => { setPlaying(false); if (isAndroidApp) void testAlert(true); else ring(true); }}>Test the soft sound</button><p><small>The horn is for questions you must answer. Updates and reminders use the soft sound.{isIphone && " When the app is closed, your iPhone uses its own sound for both."}</small></p></section>}
     <section><h3>Changing your phone?</h3><p><small>Get a code here, then use it on the new phone. Your name, role and stats move with you.</small></p><MoveCode backend={backend} /></section>
     <Sure label="Leave the team" yes="Yes, leave the team" no="Stay" run={() => run(backend.leave())} />
-    <p><small>{APP_NAME}, version 7</small></p>
+    <p><small>{APP_NAME}, version 7. Weather by Open-Meteo.com</small></p>
   </div></>;
 }
