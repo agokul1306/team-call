@@ -60,6 +60,7 @@ alter table public.members
   add column if not exists shirt int check (shirt between 0 and 999),
   add column if not exists skill text not null default '';
 alter table public.answers add column if not exists note text not null default '' check (char_length(note) <= 80);
+alter table public.answers add column if not exists paid boolean not null default false;  -- collections: the captain ticks who has paid
 create table if not exists public.alerts (                   -- short notes to captains, waiting to be sent
   id uuid primary key default gen_random_uuid(),
   question_id uuid not null references public.questions on delete cascade,
@@ -467,6 +468,8 @@ begin
         -- money answers are private: players only see their own
         'answers', case when m.role in ('admin', 'captain') or q.kind <> 'money' then coalesce(
           (select jsonb_object_agg(member_id, choice) from public.answers where question_id = q.id), '{}'::jsonb) end,
+        'paid', case when q.kind = 'money' then coalesce((select jsonb_agg(member_id) from public.answers
+          where question_id = q.id and paid and (m.role in ('admin', 'captain') or member_id = m.id)), '[]'::jsonb) end,
         'notes', case when m.role in ('admin', 'captain') or q.kind <> 'money' then coalesce(
           (select jsonb_object_agg(member_id, note) from public.answers where question_id = q.id and note <> ''), '{}'::jsonb) else '{}'::jsonb end
       ) order by q.created_at desc)
@@ -873,6 +876,21 @@ begin
   if not found then raise exception 'Answer first, then add a note.'; end if;
 end $$;
 
+-- The captain ticks who has paid. Someone who pays without answering counts as contributing.
+create or replace function public.mark_paid(qid uuid, member uuid, paid boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare me public.members := public.tc_captain();
+begin
+  if not exists (select 1 from public.questions q where q.id = mark_paid.qid and q.team_id = me.team_id and q.kind = 'money') then raise exception 'This collection was removed.'; end if;
+  if not exists (select 1 from public.members p where p.id = mark_paid.member and p.team_id = me.team_id) then raise exception 'This player is not in your team.'; end if;
+  if mark_paid.paid then
+    insert into public.answers as a (question_id, member_id, choice, paid) values (mark_paid.qid, mark_paid.member, 0, true)
+    on conflict (question_id, member_id) do update set paid = true, choice = 0;
+  else
+    update public.answers a set paid = false where a.question_id = mark_paid.qid and a.member_id = mark_paid.member;
+  end if;
+end $$;
+
 create or replace function public.leave_team() returns void
 language plpgsql security definer set search_path = '' as $$
 declare m public.members := public.tc_me();
@@ -974,7 +992,7 @@ revoke execute on function
   public.finish_match(uuid, text, text, text, boolean), public.set_total(uuid, int, int, int, int), public.live(uuid),
   public.home(), public.request_team(text, text, text, text), public.cancel_request(), public.decide_request(uuid, boolean, text), public.make_admin(uuid),
   public.save_team(text, text, text, text), public.make_move_code(uuid), public.use_move_code(text),
-  public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.set_result(uuid, text, text),
+  public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.mark_paid(uuid, uuid, boolean), public.set_result(uuid, text, text),
   public.edit_match(uuid, text, text, timestamptz, text, boolean),
   public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.remove_member(uuid),
   public.new_code(), public.register_device(text, text, jsonb), public.claim_due(), public.drop_devices(text[])
@@ -989,7 +1007,7 @@ grant execute on function
   public.finish_match(uuid, text, text, text, boolean), public.set_total(uuid, int, int, int, int), public.live(uuid),
   public.home(), public.request_team(text, text, text, text), public.cancel_request(), public.decide_request(uuid, boolean, text), public.make_admin(uuid),
   public.save_team(text, text, text, text), public.make_move_code(uuid), public.use_move_code(text),
-  public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.set_result(uuid, text, text),
+  public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.mark_paid(uuid, uuid, boolean), public.set_result(uuid, text, text),
   public.edit_match(uuid, text, text, timestamptz, text, boolean),
   public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.remove_member(uuid),
   public.new_code(), public.register_device(text, text, jsonb)

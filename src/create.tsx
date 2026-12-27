@@ -1,10 +1,16 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { Backend, Draft, Format, Kind, Match, MatchSpec, NewMatch, State } from "./types";
-import { byStart, go, Head, I, KINDS, MatchRow, msg, runs, Seg, Ticket, current, when } from "./ui";
+import { byStart, future, go, Head, I, KINDS, MatchRow, msg, runs, Seg, Ticket, current, when } from "./ui";
 
-export const Plus = () => <><Head>What do you want to do?</Head><div className="page choices">
-  <a href="#new"><I n="bat" /><span><b>Create a match</b><small>Single match, best of 3 or 5, or a tournament</small></span></a>
-  <a href="#alert"><I n="horn" /><span><b>Send an alert</b><small>Collection, update or question that is not about a match</small></span></a></div></>;
+/** The last match, to play the same again. */
+const before = (s: State) => { const l = s.matches.filter((m) => !m.cancelled && m.startsAt).sort((a, b) => -byStart(a, b)); return l.find((m) => m.result || !future(m.startsAt)) ?? l[0]; };
+export function Plus({ s }: { s: State }) {
+  const m = before(s);
+  return <><Head>What do you want to do?</Head><div className="page choices">
+    <a href="#new"><I n="bat" /><span><b>Create a match</b><small>Single match, best of 3 or 5, or a tournament</small></span></a>
+    {m && <a href="#new-again"><I n="list" /><span><b>Play {m.opponent} again</b><small>Same {m.overs} overs{m.place && `, ${m.place}`}. Just pick the time.</small></span></a>}
+    <a href="#alert"><I n="horn" /><span><b>Send an alert</b><small>Collection, update or question that is not about a match</small></span></a></div></>;
+}
 
 const TYPES: [Format, string, string][] = [["single", "Single match", "One match, on its own"], ["bo3", "Best of 3", "Creates 3 matches against one team"], ["bo5", "Best of 5", "Creates 5 matches against one team"], ["tournament", "Tournament", "Different teams. Add each match as you go"]];
 const COUNT: Record<Format, number> = { single: 1, bo3: 3, bo5: 5, tournament: 1 };
@@ -12,11 +18,21 @@ const local = (d: Date) => new Date(+d - d.getTimezoneOffset() * 6e4).toISOStrin
 const GAPS = { games: "Same day", day: "Every day", week: "Every week" } as const;
 const last = () => { try { return JSON.parse(localStorage.getItem("tc-last") || "{}") as Partial<NewMatch>; } catch { return {}; } };
 
-/** Four short steps: type, rules and ground, times, ask the team. */
-export function NewMatchPage({ s, backend, cup, made }: { s: State; backend: Backend; cup?: string; made: (id: string) => Promise<void> }) {
-  const was = last(), series = s.series.find((x) => x.id === cup);
-  const [n, setN] = useState(1), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const [f, set] = useState<NewMatch>({ format: series ? "tournament" : "single", name: "", opponent: "", overs: was.overs ?? 20, side: was.side ?? 11, place: was.place || s.team.ground, detail: "", round: "", starts: [""], ask: true, unsure: false, remind: 60, series: cup ?? null });
+/** The next Saturday and Sunday, at the hour the team usually plays. */
+const weekend = (m?: Match) => [6, 0].map((day) => {
+  const d = new Date(), at = m?.startsAt ? new Date(m.startsAt) : null;
+  d.setHours(at?.getHours() ?? 7, at?.getMinutes() ?? 0, 0, 0); d.setDate(d.getDate() + ((day - d.getDay() + 7) % 7));
+  if (+d < Date.now() + 36e5) d.setDate(d.getDate() + 7);
+  return d;
+}).sort((a, b) => +a - +b);
+const Quick = ({ list, pick }: { list: string[]; pick: (x: string) => void }) => list.length ? <div className="quick">{list.map((x) => <button type="button" key={x} onClick={() => pick(x)}>{x}</button>)}</div> : null;
+
+/** Four short steps: type, rules and ground, times, ask the team. "again" starts at the third. */
+export function NewMatchPage({ s, backend, cup, again, made }: { s: State; backend: Backend; cup?: string; again?: boolean; made: (id: string) => Promise<void> }) {
+  const prev = before(s), same = again ? prev : undefined, was = same ?? last(), recent = (k: "opponent" | "place") => [...new Set([...s.matches].sort((a, b) => -byStart(a, b)).map((m) => m[k]).filter(Boolean))].slice(0, 4);
+  const series = s.series.find((x) => x.id === cup);
+  const [n, setN] = useState(same ? 3 : 1), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [f, set] = useState<NewMatch>({ format: series ? "tournament" : "single", name: "", opponent: same?.opponent ?? "", overs: was.overs ?? 20, side: was.side ?? 11, place: was.place || s.team.ground, detail: "", round: "", starts: [""], ask: true, unsure: false, remind: 60, series: cup ?? null });
   const up = (p: Partial<NewMatch>) => set((o) => ({ ...o, ...p }));
   const [gap, setGap] = useState<keyof typeof GAPS>("games");
   const count = COUNT[f.format], many = count > 1;
@@ -42,14 +58,17 @@ export function NewMatchPage({ s, backend, cup, made }: { s: State; backend: Bac
       {!series && <div className="types" role="group" aria-label="Match type">{TYPES.map(([k, t, d]) => <button type="button" key={k} aria-pressed={f.format === k} onClick={() => up({ format: k })}><b>{t}</b><small>{d}</small></button>)}</div>}
       {f.format === "tournament" && !series && <label>Tournament name<input id="new-name" required minLength={2} maxLength={60} placeholder="Pongal Cup" value={f.name} onChange={(e) => up({ name: e.target.value })} /></label>}
       <label>{f.format === "tournament" && !series ? "First opponent" : "Opponent"}<input id="new-opp" required maxLength={60} placeholder="Royals CC" value={f.opponent} onChange={(e) => up({ opponent: e.target.value })} /></label>
+      {!f.opponent && <Quick list={recent("opponent")} pick={(x) => up({ opponent: x })} />}
       {f.format === "tournament" && <div><p className="lab">Round</p><Seg cls="wrap" label="Round" items={["League", "Quarter-final", "Semi-final", "Final"].map((r) => [r, r])} value={f.round} pick={(r) => up({ round: r === f.round ? "" : r })} /></div>}</>],
     ["Overs and ground", <>
       <div><p className="lab">Overs</p><Seg label="Overs" items={[6, 8, 10, 12, 15, 20].map((o) => [o, o])} value={f.overs} pick={(o) => up({ overs: o })} /></div>
       <div className="two"><label>Other overs<input id="new-overs" type="number" inputMode="numeric" min={1} max={90} required value={f.overs || ""} onChange={(e) => up({ overs: +e.target.value })} /></label>
         <label>Players a side<input id="new-side" type="number" inputMode="numeric" min={2} max={15} required value={f.side || ""} onChange={(e) => up({ side: +e.target.value })} /></label></div>
       <label>Ground (optional)<input id="new-place" maxLength={80} value={f.place} onChange={(e) => up({ place: e.target.value })} /></label>
+      <Quick list={recent("place").filter((x) => x !== f.place)} pick={(x) => up({ place: x })} />
       <label>Details (optional)<textarea id="new-detail" rows={2} maxLength={400} placeholder="Reach by 6:30 am. White kit." value={f.detail} onChange={(e) => up({ detail: e.target.value })} /></label></>],
-    [many ? `When are the ${count} matches?` : "When is it?", <>
+    [many ? `When are the ${count} matches?` : same ? `When do you play ${f.opponent}?` : "When is it?", <>
+      <div className="quick">{weekend(prev).map((d) => <button type="button" key={+d} aria-pressed={f.starts[0] === local(d)} onClick={() => fill(local(d), gap)}>{when(d.toISOString())}</button>)}</div>
       <label>{many ? "Match 1 starts" : "Match starts"}<input id="new-start-1" type="datetime-local" required min={now} value={f.starts[0]} onChange={(e) => fill(e.target.value, gap)} /></label>
       {many && <div><p className="lab">The others</p><Seg label="The others" items={(Object.keys(GAPS) as (keyof typeof GAPS)[]).map((g) => [g, GAPS[g]])} value={gap} pick={(g) => { setGap(g); fill(f.starts[0], g); }} /></div>}
       {many && f.starts.slice(1).map((t, i) => <label key={i}>Match {i + 2} starts<input id={`new-start-${i + 2}`} type="datetime-local" required min={now} value={t} onChange={(e) => up({ starts: f.starts.map((x, k) => (k === i + 1 ? e.target.value : x)) })} /></label>)}</>],

@@ -49,7 +49,7 @@ for (const m of [matches[0], matches[3]]) {
 const all = (v: number) => Object.fromEntries(members.map((m) => [m.id, v]));
 const qs: Q[] = [
   ask({ id: "a1", title: "", matchId: "g2", detail: matches[1].detail, closesAt: matches[1].startsAt, answers: { m0: 0, m2: 0, m3: 0, m4: 1, m5: 0, m6: 0, m8: 0, m9: 0, m11: 1, m12: 0 }, notes: { m4: "Out of town", m9: "Coming 10 minutes late" } }),
-  ask({ id: "a2", kind: "money", title: "New match balls: ₹200 each", detail: "Buying six leather balls for the season.", options: ["I'm contributing", "Not this time"], at: ago(26), remind: 180, answers: { m0: 0, m1: 0, m2: 0, m3: 1, m4: 0, m5: 0, m6: 0, m7: 0, m9: 0, m10: 0, m12: 0 } }),
+  ask({ id: "a2", kind: "money", title: "New match balls: ₹200 each", detail: "Buying six leather balls for the season.", options: ["I'm contributing", "Not this time"], at: ago(26), remind: 180, answers: { m0: 0, m1: 0, m2: 0, m3: 1, m4: 0, m5: 0, m6: 0, m7: 0, m9: 0, m10: 0, m12: 0 }, paid: ["m0", "m2", "m5", "m9"] }),
   ask({ id: "a3", kind: "update", title: "Net practice moved to 5:30 pm", options: ["Got it"], at: ago(75), remind: 0, lastSentAt: ago(75), closed: true, answers: all(0) }),
 ];
 const info = { town: "Chengalpattu", ground: "College ground, Chengalpattu", about: "Weekend cricket since 2019." };
@@ -85,7 +85,7 @@ export function demoBackend(): Backend & { team(): Promise<State> } {
         questions: qs.map(({ closed, ...q }) => {
           const x = q.kind === "match" ? game(q.matchId!) : undefined;
           return { ...q, title: x ? title(x) : q.title, startsAt: x?.startsAt ?? null, place: x?.place ?? "", open: !closed && (!q.closesAt || +new Date(q.closesAt) > Date.now()), mine: q.answers[m.id] ?? null,
-            answered: Object.keys(q.answers).length, answers: admin || q.kind !== "money" ? q.answers : null, notes: admin || q.kind !== "money" ? q.notes : {} };
+            answered: Object.keys(q.answers).length, answers: admin || q.kind !== "money" ? q.answers : null, notes: admin || q.kind !== "money" ? q.notes : {}, paid: q.kind !== "money" ? null : (q.paid ?? []).filter((x) => admin || x === who) };
         }),
       });
     },
@@ -123,6 +123,7 @@ export function demoBackend(): Backend & { team(): Promise<State> } {
     async saveMe(name, shirt, skill) { Object.assign(me(), { name, shirt, skill }); },
     async setColor(c) { color = c; },
     async note(id, text) { find(id).notes[who] = text; },
+    async markPaid(id, m, yes) { const q = find(id); q.paid = (q.paid ?? []).filter((x) => x !== m); if (yes) { q.paid.push(m); q.answers[m] = 0; } },
     async leave() { throw new Error("Leaving is switched off in the demo."); },
     async close(id) { find(id).closed = true; },
     async remind(id) { find(id).lastSentAt = ago(0); },

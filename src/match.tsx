@@ -10,12 +10,12 @@ type P = { m: Match; s: State; backend: Backend; act: Act };
 type Step = "in" | "xi" | "toss" | "score" | "result";
 const NAMES: Record<Step, string> = { in: "Who's in", xi: "Playing XI", toss: "Toss", score: "Score", result: "Result" };
 
-export function MatchPage({ m, s, backend, act }: P) {
+export function MatchPage({ m, s, backend, act, open }: P & { open?: string }) {
   const admin = runs(s), st = stage(m), q = s.questions.find((x) => x.id === m.qid), series = s.series.find((x) => x.id === m.seriesId);
   const done: Record<Step, boolean> = { in: !!m.xi || (!!q && (!q.open || q.answered >= s.members.length)), xi: !!m.xi, toss: m.tossUs !== null, score: m.innings.length > 1 && !!m.result, result: !!m.result };
   // Where the match stands now. The tabs let anyone look back.
   const at: Step = m.result ? "result" : m.tossUs !== null ? "score" : m.xi && (scores(s, m) || st === "late") ? "toss" : m.xi ? "xi" : q && admin && q.answered >= s.members.length ? "xi" : "in";
-  const [step, setStep] = useState<Step>(at);
+  const [step, setStep] = useState<Step>(open && open in NAMES ? open as Step : at);
   const { note, run } = useDo(act);
   const linked = s.questions.filter((x) => x.matchId === m.id && x.kind !== "match");
   const p = { m, s, backend, act };
@@ -85,7 +85,7 @@ function PickXi({ q, m, s, note, save, cancel, skip }: { skip: () => void; q?: Q
   const nm = (id: string) => pname(id, m, s), flip = (id: string) => setIds(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   const box = (id: string, extra: string) => { const x = s.members.find((z) => z.id === id); return <label key={id}><input type="checkbox" id={`xi-${id}`} checked={ids.includes(id)} disabled={ids.length >= 15 && !ids.includes(id)} onChange={() => flip(id)} />{x ? <Shirt m={x} /> : <span className="shirt guest" aria-hidden="true">G</span>}<span>{nm(id)}<small>{extra}</small></span></label>; };
   const addGuest = () => { const n = guest.trim().replace(/\s+/g, " "), id = "g:" + n; if (n.length < 2) return setBad("Enter the guest's name."); if (guests.includes(id) || s.members.some((x) => x.name.toLowerCase() === n.toLowerCase())) return setBad("That name is already here."); setBad(""); setGuests([...guests, id]); setIds([...ids, id]); setGuest(""); };
-  const why = (id: string) => (!q ? "" : said(id) === undefined ? "Has not answered" : `Said ${q.options[said(id)!]}`);
+  const why = (id: string) => (!q ? "" : said(id) === undefined ? "Has not answered" : `Said ${q.options[said(id)!]}${q.notes[id] ? `: ${q.notes[id]}` : ""}`);
   return <section className="box"><h3>Pick the playing XI</h3>
     <p><b className="n">{ids.length}</b> of {m.side} picked{ids.length > m.side && `, ${ids.length - m.side} extra`}</p>
     {ins.length > 0 && <><p className="lab">Said In</p><div className="checks">{ins.map((x) => box(x.id, [x.skill, x.runs > 0 && plural(x.runs, "run"), x.wickets > 0 && plural(x.wickets, "wicket")].filter(Boolean).join(", ")))}</div></>}

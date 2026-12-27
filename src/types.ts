@@ -24,6 +24,7 @@ export type Question = {
   mine: number | null; answered: number;
   answers: Record<string, number> | null; // null: private to captains
   notes: Record<string, string>;
+  paid?: string[] | null; // collections: who has paid. Players only see themselves
 };
 export type State = { me: { id: string; name: string; role: Role }; team: { name: string; code: string; color: Color; town: string; ground: string; about: string }; record: { won: number; lost: number; tied: number }; members: Member[]; questions: Question[]; matches: Match[]; series: Series[] };
 export type Draft = { kind: Kind; title: string; detail: string; options: string[]; closesAt: string | null; remind: number; matchId: string | null };
@@ -65,6 +66,7 @@ export interface Backend {
   saveMe(name: string, shirt: number | null, skill: Skill): Promise<void>;
   setColor(c: Color): Promise<void>;
   note(qid: string, text: string): Promise<void>;
+  markPaid(qid: string, member: string, paid: boolean): Promise<void>;
   leave(): Promise<void>;
   close(qid: string): Promise<void>;
   remind(qid: string): Promise<void>;

@@ -6,7 +6,7 @@ import { AnswerFor, Matches, Me, Team, TeamEdit } from "./screens";
 import { AppAdmin, Start, Waiting } from "./start";
 import { clearAlert, isAndroidApp, isDemo, onAlert, openSetup, registerPhone, ring, setupStatus, stopRing, takeLaunch, type Setup } from "./phone";
 import { useUpdate } from "./update";
-import type { Backend, HomeData, Question, State } from "./types";
+import type { Backend, HomeData, Match, Question, State } from "./types";
 import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, KINDS, msg, Row, runs, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon, Crest, Logo } from "./ui";
 
 const store = { get: () => { try { const h = JSON.parse(localStorage.getItem("tc-home") || "null") as HomeData | null; return h?.state?.matches ? h : undefined; } catch { return undefined; } },
@@ -54,6 +54,7 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => { document.documentElement.style.setProperty("--team", color); }, [color]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(""), 3200); return () => clearTimeout(t); }, [toast]);
 
+  const [why, setWhy] = useState<Question>(); // just said Out: ask for a reason, once
   const waiting = state?.questions.filter((q) => q.open && q.mine === null).reverse() ?? [];
   const blocked = waiting.length > 0;
   // Sound the horn (or the soft sound, for an update) when a new question arrives while the app is open, but not for ones already waiting at start.
@@ -71,28 +72,31 @@ export function App({ backend }: { backend: Backend }) {
   if (state === null) return <main className="app">{route === "app" && home?.boss ? <AppAdmin boss={home.boss} backend={backend} act={act} />
     : home?.request ? <Waiting r={home.request} backend={backend} act={act}><SetupCard register={() => registerPhone(backend, "no-team")} /></Waiting>
     : <Start backend={backend} act={act} boss={home?.boss ?? null} />}</main>;
+  if (why) return <Why q={why} done={async (text) => { if (text) await act(backend.note(why.id, text)); setWhy(undefined); setToast("Saved. Thanks for telling the team."); }} />;
   if (blocked) { const q = waiting[0]; return <Block key={q.id} q={q} left={waiting.length} send={async (pick) => {
-    stopRing(); await act(backend.answer(q.id, pick)); clearAlert(q.id).catch(() => {});
+    const out = q.kind === "match" && pick === 1;
+    stopRing(); await act(backend.answer(q.id, pick).then(() => { if (out) setWhy(q); })); clearAlert(q.id).catch(() => {});
+    if (out) return;
     setToast(q.kind === "match" ? (pick === 0 ? `You're in. ${count(q, 0) + 1} players in so far.` : `Saved: ${q.options[pick]}. Thanks for telling the team.`) : "Saved. Thanks!");
   }} />; }
 
   const admin = runs(state), boss = home?.boss ?? null;
-  const [, page = route, id = ""] = /^(q|match|edit|series|add|alert)-(.+)$/.exec(route) ?? [];
+  const [, page = route, id = "", open] = /^(q|match|edit|series|add|alert)-([^~]+)(?:~(\w+))?$/.exec(route) ?? [];
   const q = page === "q" ? state.questions.find((x) => x.id === id) : undefined;
   const m = state.matches.find((x) => x.id === (q?.kind === "match" ? q.matchId : ["match", "edit", "alert"].includes(page) ? id : ""));
   const p = { s: state, backend, act };
   const tabs: [string, string, Icon][] = [["", "Home", "home"], ["matches", "Matches", "list"], ["team", "Team", "team"], ["me", "Me", "me"]];
-  const tab = route === "app" ? "me" : route === "team-edit" ? "team" : tabs.some(([r]) => r === route) ? route : page === "match" || page === "series" ? "matches" : id || route === "new" || route === "plus" || route === "alert" ? "-" : "";
-  const making = admin && (page === "new" || page === "add" || page === "alert" || page === "edit" || page === "plus");
+  const tab = route === "app" ? "me" : route === "team-edit" ? "team" : tabs.some(([r]) => r === route) ? route : page === "match" || page === "series" ? "matches" : id || route === "new" || route === "new-again" || route === "plus" || route === "alert" ? "-" : "";
+  const making = admin && (page === "new" || page === "new-again" || page === "add" || page === "alert" || page === "edit" || page === "plus");
   const link = ([r, label, icon]: [string, string, Icon]) => <a key={r} href={`#${r}`} aria-current={tab === r ? "page" : undefined}><I n={icon} />{label}</a>;
   return (
     <main className="app">
       {error && <p className="banner" role="alert">{error}</p>}
-      {making && page === "plus" ? <Plus />
-        : making && (page === "new" || page === "add") ? <NewMatchPage key={route} s={state} backend={backend} cup={page === "add" ? id : undefined} made={async (x) => { await refresh(); go("match-" + x); }} />
+      {making && page === "plus" ? <Plus s={state} />
+        : making && (page === "new" || page === "new-again" || page === "add") ? <NewMatchPage key={route} again={page === "new-again"} s={state} backend={backend} cup={page === "add" ? id : undefined} made={async (x) => { await refresh(); go("match-" + x); }} />
         : making && page === "edit" && m ? <EditMatch m={m} send={async (x, again) => { await act(backend.changeMatch(m.id, x, again)); go("match-" + m.id); }} />
         : making && page === "alert" ? <AlertPage m={m} send={async (d) => { await act(backend.ask(d)); setToast("Sent to everyone."); go(m ? "match-" + m.id : ""); }} />
-        : m ? <MatchPage key={m.id} m={m} {...p} />
+        : m ? <MatchPage key={m.id + (open ?? "")} m={m} open={open} {...p} />
         : q ? <Detail key={q.id} q={q} {...p} />
         : page === "series" ? <SeriesPage id={id} s={state} />
         : route === "app" && boss ? <AppAdmin boss={boss} backend={backend} act={act} />
@@ -100,7 +104,7 @@ export function App({ backend }: { backend: Backend }) {
         : route === "matches" ? <Matches s={state} />
         : route === "team" ? <Team {...p} />
         : route === "me" ? <Me {...p} boss={boss} />
-        : <Home s={state} backend={backend} asks={boss?.requests.length ?? 0} />}
+        : <Home s={state} backend={backend} act={act} asks={boss?.requests.length ?? 0} />}
       {toast && <p className="toast" role="status">{toast}</p>}
       {!(making && page !== "plus") && <nav className="tabs" aria-label="Main">{tabs.slice(0, 2).map(link)}
         {admin && <a className="ask" href="#plus" aria-label="Create a match or send an alert"><I n="plus" /></a>}
@@ -134,8 +138,38 @@ function Block({ q, left, send }: { q: Question; left: number; send: (n: number)
   );
 }
 
+/* The answer is already saved here, so skipping or closing the app loses nothing. */
+function Why({ q, done }: { q: Question; done: (text: string) => Promise<void> }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [own, setOwn] = useState("");
+  const send = async (text: string) => { setBusy(true); setError(""); try { await done(text); } catch (e) { setError(msg(e)); setBusy(false); } };
+  return <main className="app block match why"><Ball /><Logo /><div className="say"><p className="who">You're out of {q.title}</p><h1>What's keeping you away?</h1><p>Your team will see this. It's fine to skip.</p></div>
+    <div className="picks">{error && <p role="alert">{error}</p>}
+      <div className="reasons">{["Work", "Out of town", "Family plan", "Not fit to play"].map((x) => <button type="button" key={x} disabled={busy} onClick={() => send(x)}>{x}</button>)}</div>
+      <form onSubmit={(e) => { e.preventDefault(); void send(own.trim()); }}><input id="why" maxLength={80} aria-label="Another reason" placeholder="Another reason" value={own} onChange={(e) => setOwn(e.target.value)} /><button disabled={busy}>{own.trim() ? "Save" : "Skip"}</button></form></div></main>;
+}
+
 /* ---------- home ---------- */
-function Home({ s, backend, asks }: { s: State; backend: Backend; asks: number }) {
+/** The one thing the captain should do now for the next match. */
+function NextStep({ m, s, backend, act }: { m: Match; s: State; backend: Backend; act: Act }) {
+  const { note, run } = useDo(act);
+  const q = s.questions.find((x) => x.id === m.qid), st = stage(m), a = q?.answers ?? {}, ins = q ? count(q, 0) : 0, left = q ? s.members.length - q.answered : 0;
+  const hours = m.startsAt ? (+new Date(m.startsAt) - Date.now()) / 36e5 : 99, gone = (m.xi ?? []).filter((id) => a[id] !== undefined && a[id] !== 0), to = `#match-${m.id}`;
+  const names = gone.map((id) => s.members.find((x) => x.id === id)?.name).filter(Boolean);
+  const [title, text, label, href]: [string, string, string, string] =
+    st === "live" ? ["The match is on", "Keep the score so everyone can follow.", "Open the score", to + "~score"]
+    : names.length && runs(s) ? [`${names.join(" and ")} dropped out`, "They are still in your playing XI.", "Change the team", to + "~xi"]
+    : m.xi && hours < 3 ? ["Time for the toss", "Your playing XI is ready.", "Do the toss", to + "~toss"]
+    : !runs(s) || m.xi ? ["", "", "", ""]
+    : !q ? ["Ask who's in", "Your team has not been asked about this match yet.", "Ask the team", to + "~in"]
+    : left > 0 && q.open && ins < m.side ? [`${left} ${left === 1 ? "player has" : "players have"} not answered`, `${ins} of ${m.side} are in so far.`, "", ""]
+    : ins < m.side ? [`You are ${m.side - ins} short`, `${ins} of ${m.side} are in. Add guest players when you pick the team.`, "Pick the team", to + "~xi"]
+    : ["Pick your playing XI", `${ins} players are in. That's enough for a team.`, "Pick the team", to + "~xi"];
+  if (!title) return null;
+  return <section className="todo"><p>Next step</p><h3>{title}</h3><p>{text}</p>{note}
+    {href ? <a className="main" href={href}>{label}</a> : <button className="main" onClick={() => run(backend.remind(q!.id), "Reminder sent.")}>Remind them now</button>}</section>;
+}
+
+function Home({ s, backend, asks, act }: { s: State; backend: Backend; asks: number; act: Act }) {
   const admin = runs(s), { won, lost, tied } = s.record, update = useUpdate();
   // a match being played comes first, then the next one
   const matches = s.matches.filter(current).sort((a, b) => Number(stage(b) === "live") - Number(stage(a) === "live") || byStart(a, b));
@@ -148,6 +182,7 @@ function Home({ s, backend, asks }: { s: State; backend: Backend; asks: number }
       {update && (update.apk ? <a className="nudge" href={update.apk} target="_blank" rel="noreferrer"><b>A new version is ready.</b> Tap to download it, then open the file. Your team stays.</a> : <button className="nudge" onClick={() => location.reload()}><b>A new version is ready.</b> Tap to update.</button>)}
       <SetupCard register={() => registerPhone(backend, s.me.id)} />
       {asks > 0 && <a className="nudge" href="#app"><b>{asks === 1 ? "1 new team is" : `${asks} new teams are`} waiting.</b> Tap to approve.</a>}
+      {matches[0] && s.me.role !== "player" && <NextStep key={matches[0].id} m={matches[0]} s={s} backend={backend} act={act} />}
       <FirstSteps s={s} />
       {matches.slice(1, 3).map((m) => <Ticket key={m.id} m={m} s={s} />)}
       {matches.length > 3 && <a className="btn" href="#matches">See all {matches.length} matches</a>}
@@ -192,15 +227,30 @@ function Detail({ q, s, backend, act }: { q: Question; s: State; backend: Backen
   return <><Head back={m ? `match-${m.id}` : ""}>{KINDS[q.kind].label}</Head><div className={`page detail ${q.kind}`}>
     <div className="lead"><h2>{q.title}</h2>{m && <p>For <a href={`#match-${m.id}`}>{m.title}</a></p>}{q.detail && <p>{q.detail}</p>}
       <p><small>{q.by ?? "A captain"}, {when(q.at)}. {q.open ? (q.closesAt ? `Closes ${when(q.closesAt)}` : "Open") : "Closed"}</small></p></div>
+    {q.kind === "money" && a && admin && <Paid q={q} s={s} mark={(x, yes) => run(backend.markPaid(q.id, x, yes))} />}
+    {q.kind === "money" && admin && <h3>Answers</h3>}
     <Tally q={q} total={s.members.length} />
     {q.open && q.options.length > 1 && <Seg label="Your answer" items={q.options.map((o, i) => [i, o])} value={q.mine} pick={(i) => run(backend.answer(q.id, i), "Answer changed.")} />}
     {q.open && q.mine !== null && q.kind !== "update" && <form className="inline" onSubmit={(e) => { e.preventDefault(); void run(backend.note(q.id, mine), "Note saved."); }}><label>Your note (optional)<input id="note" maxLength={80} value={mine} onChange={(e) => setMine(e.target.value)} /></label><button className="btn">Save</button></form>}
     {note}
     {waiting.length > 0 && q.open && <section><h3>Waiting ({waiting.length})</h3>{people(waiting)}
       {admin && <div className="acts"><button className="main" onClick={() => run(backend.remind(q.id), "Reminder sent.")}>Remind them now</button><a className="btn" target="_blank" rel="noreferrer" href={wa(`${q.title}\nStill waiting for: ${waiting.map((x) => x.name).join(", ")}\nPlease open the ${APP_NAME} app and answer.`)}>Share on WhatsApp</a></div>}</section>}
-    {a && q.options.map((o, i) => { const l = s.members.filter((x) => a[x.id] === i); return l.length > 0 && <section key={i}><h3>{o} ({l.length})</h3>{people(l)}</section>; })}
+    {q.kind === "money" && !admin && q.mine === 0 && <p>{q.paid?.includes(s.me.id) ? <b>Paid. Thank you!</b> : "Not marked as paid yet. Your captain ticks it when you pay."}</p>}
+    {a && !(q.kind === "money" && admin) && q.options.map((o, i) => { const l = s.members.filter((x) => a[x.id] === i); return l.length > 0 && <section key={i}><h3>{o} ({l.length})</h3>{people(l)}</section>; })}
     {!a && <p>Only captains can see who is contributing.</p>}
     {admin && q.open && <section className="tools">{a && q.kind !== "update" && <AnswerFor q={q} s={s} send={(x, i) => run(backend.answerFor(q.id, x, i), "Saved.")} />}
       <button className="btn" onClick={() => run(backend.close(q.id))}>Close this question</button></section>}
   </div></>;
+}
+
+/** A collection for the captain: who has paid, who still has to. */
+function Paid({ q, s, mark }: { q: Question; s: State; mark: (member: string, paid: boolean) => void }) {
+  const a = q.answers!, paid = q.paid ?? [], due = s.members.filter((x) => a[x.id] === 0 && !paid.includes(x.id)), done = s.members.filter((x) => paid.includes(x.id)), no = s.members.filter((x) => a[x.id] === 1 && !paid.includes(x.id));
+  const each = Number(/₹\s?([\d,]+)\s*(?:each|per)/i.exec(q.title)?.[1].replace(/,/g, "") ?? 0), all = done.length + due.length, rs = (n: number) => "₹" + n.toLocaleString("en-IN");
+  const row = (x: State["members"][number], on: boolean) => <li key={x.id}><button type="button" aria-pressed={on} onClick={() => mark(x.id, !on)}><Shirt m={x} /><span>{x.name}{q.notes[x.id] && <small>{q.notes[x.id]}</small>}</span><i>{on && <I n="yes" />}</i></button></li>;
+  return <>
+    <section className="box paid"><h3>{each ? <>{rs(each * done.length)} <small>of {rs(each * all)} collected</small></> : <>{done.length} <small>of {all} paid</small></>}</h3><div className="bar" aria-hidden="true"><i style={{ width: `${all ? (done.length / all) * 100 : 0}%` }} /></div>
+      <p>Tap a player when they pay.</p><ul>{due.map((x) => row(x, false))}{done.map((x) => row(x, true))}</ul>{!all && <p>Nobody is contributing yet.</p>}
+      {due.length > 0 && <a className="btn" target="_blank" rel="noreferrer" href={wa(`${q.title}\nStill to pay: ${due.map((x) => x.name).join(", ")}`)}>Remind on WhatsApp</a>}</section>
+    {no.length > 0 && <section><h3>{q.options[1]} ({no.length})</h3><ul className="people">{no.map((x) => <li key={x.id}><Shirt m={x} /><span>{x.name}{q.notes[x.id] && <small>{q.notes[x.id]}</small>}</span></li>)}</ul></section>}</>;
 }

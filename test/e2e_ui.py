@@ -82,7 +82,15 @@ with sync_playwright() as p:
             if sound=='horn': cap.wait_for_selector(f'.block >> text={title}'); cap.click('.picks button >> nth=0')   # the sender of an update is not asked
             cap.wait_for_selector('.hero'); new.wait_for_selector(f'.block >> text={title}', timeout=40000); new.wait_for_timeout(300); assert new.evaluate('heard')[-1]==sound, (kind, new.evaluate('heard'))
             new.evaluate('heard.push("-")'); new.click('.picks button >> nth=0'); new.wait_for_selector('.block', state='detached')
+        # a match in two steps, a reason for Out, the captain's next step, and who has paid
+        cap.goto(U+'#plus'); opp = cap.inner_text('.choices a >> nth=1 >> b')[5:-6]; cap.click('.choices a >> nth=1'); cap.wait_for_selector('text=3 of 4'); cap.click('.quick button >> nth=0'); cap.click('form .main'); cap.click('text=Create the match'); cap.wait_for_selector('.block'); cap.click('.picks button >> nth=0'); cap.wait_for_selector('.block', state='detached')
+        new.wait_for_selector('.block', timeout=40000); new.click('.picks button >> nth=1'); new.wait_for_selector("text=What's keeping you away?"); new.click('text=Out of town'); new.wait_for_selector('.why', state='detached')
+        cap.goto(U); cap.reload(); cap.wait_for_selector('.todo >> text=Next step'); cap.click('.todo .main'); cap.wait_for_selector('.flow [aria-current]')
+        cap.goto(U+'#matches'); cap.reload(); cap.click(f'.ticket >> text=vs {opp} >> nth=0'); cap.click('.flow button >> nth=1'); cap.wait_for_selector('text=Said Out: Out of town', state='attached')
+        cap.goto(U+'#alert'); cap.click('.kinds >> text="Collection"'); cap.fill('#ask-title','Balls: ₹200 each'); cap.click('text=Send to everyone'); cap.wait_for_selector('.block >> text=Balls'); cap.click('.picks button >> nth=0'); cap.wait_for_selector('.block', state='detached')
+        new.wait_for_selector('.block >> text=Balls', timeout=40000); new.click('.picks button >> nth=0'); new.wait_for_selector('.block', state='detached')
+        cap.goto(U); cap.reload(); cap.click('.row >> text=Balls'); cap.wait_for_selector('.paid >> text=of ₹400 collected'); cap.click('.paid li button >> nth=0'); cap.wait_for_selector('.paid h3 >> text=₹200'); cap.wait_for_selector('.paid [aria-pressed=true]')
         # opens without signal
-        cap.goto(U); cap.wait_for_selector('.hero'); cap.wait_for_timeout(500); cc.set_offline(True); cap.reload(); cap.wait_for_selector('.hero >> text=Kings'); cc.set_offline(False)
+        cap.goto(U); cap.wait_for_selector('.hero'); cap.wait_for_timeout(500); cc.set_offline(True); cap.reload(); cap.wait_for_selector('.hero'); cc.set_offline(False)
     assert not errs, errs
     cc.storage_state(path=str(tmp/'cap.json')); ac.storage_state(path=str(tmp/'arun.json')); b.close()

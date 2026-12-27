@@ -53,6 +53,7 @@ export function realBackend(): Backend {
     async saveMe(my_name, shirt, skill) { await call("save_me", { my_name, shirt, skill }); },
     async setColor(new_color) { await call("set_color", { new_color }); },
     async note(qid, note) { await call("add_note", { qid, note }); },
+    async markPaid(qid, member, paid) { await call("mark_paid", { qid, member, paid }); },
     async leave() { await call("leave_team"); },
     async close(qid) { await call("close_question", { qid }); },
     async remind(qid) { await call("remind_now", { qid }); void push(); },

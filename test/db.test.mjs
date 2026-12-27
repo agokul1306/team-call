@@ -273,4 +273,14 @@ await db.query("update public.matches set created_at = now() - interval '1 day' 
 const today = (await rpc("service_role", null, "claim_due")).filter((d) => /Reminder: Match vs Night/.test(d.title));
 if (hr >= 7 && hr <= 21) { assert.equal(today.length, 1); assert.deepEqual(today[0].devices.map((d) => d.token), ["tok-raj"], "only those who are in"); }
 assert.equal((await rpc("service_role", null, "claim_due")).filter((d) => /Night Owls/.test(d.title) && d.kind === "info").length, 0, "once");
+// version 7: who has paid
+{
+  const cash = await as(raj)("ask", { ...Q, kind: "money", title: "Ball fund 2" }), team = (await as(raj)("state")).members, bid = (await as(bala)("state")).me.id;
+  await as(raj)("mark_paid", { qid: cash, member: bid, paid: true });
+  let q = await get(raj, cash); assert.deepEqual(q.paid, [bid]); assert.equal(q.answers[bid], 0, "paying counts as contributing"); assert.deepEqual((await get(bala, cash)).paid, [bid]);
+  const third = team.find((m) => m.id !== bid && m.id !== rid); if (third) { await as(raj)("mark_paid", { qid: cash, member: third.id, paid: true }); assert.deepEqual((await get(bala, cash)).paid, [bid], "players only see their own"); }
+  await as(raj)("close_question", { qid: cash }); await as(raj)("mark_paid", { qid: cash, member: bid, paid: false }); assert.ok(!(await get(raj, cash)).paid.includes(bid), "also after it is closed");
+  await fails(as(bala)("mark_paid", { qid: cash, member: bid, paid: true }), /captain/i); await fails(as(raj)("mark_paid", { qid: (await mt(raj, near)).qid, member: bid, paid: true }), /removed/);
+  await fails(rpc("anon", null, "mark_paid", { qid: cash, member: bid, paid: true }), /permission denied/);
+}
 console.log("Database: all checks passed");
