@@ -6,7 +6,7 @@ self.addEventListener("push", (e) => {
   const options = JSON.parse(m.options);
   e.waitUntil(Promise.all([
     self.registration.showNotification(m.title, {
-      body: m.body, tag: m.qid, renotify: true, requireInteraction: m.kind !== "info", icon: "./icon-192.png", data: m,
+      body: m.body, tag: m.qid, renotify: true, silent: false, vibrate: [700, 300, 700, 500, 700, 300, 700], requireInteraction: m.kind !== "info", icon: "./icon-192.png", data: m,
       actions: options.slice(0, 2).map((title, i) => ({ action: String(i), title })), // iPhone ignores these
     }),
     self.clients.matchAll({ type: "window" }).then((cs) => cs.forEach((c) => c.postMessage("alert"))),

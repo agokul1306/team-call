@@ -5,7 +5,9 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
@@ -19,19 +21,23 @@ import org.json.JSONException;
 /** Receives a question and puts it in front of the player. */
 public class AskService extends FirebaseMessagingService {
 
-    static final String CHANNEL = "questions";
+    // Android fixes a channel's sound once it exists, so a new sound needs a new channel name.
+    static final String ASK = "questions-ring";
+    static final String NOTE = "captain-notes";
+    // About 10 seconds of buzzing, in step with the ring. Both stop when the player answers.
+    static final long[] BUZZ = { 0, 700, 300, 700, 500, 700, 300, 700, 500, 700, 300, 700, 500, 700, 300, 700, 500, 700, 300, 700 };
 
     @Override
     public void onMessageReceived(RemoteMessage message) {
         Map<String, String> data = message.getData();
         String qid = data.get("qid");
         if (qid == null) return;
-        if (MainActivity.visible) {
-            TeamAlertPlugin.ping();
-            return;
-        }
         boolean info = "info".equals(data.get("kind")); // a note for the captain: no full screen
         notifyPlayer(qid, data, info);
+        if (MainActivity.visible) {
+            TeamAlertPlugin.ping(); // already open: ring, and show the question straight away
+            return;
+        }
         if (info) return;
         // With "appear on top" allowed, open over whatever is on screen, but never over a phone call.
         AudioManager audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -59,24 +65,31 @@ public class AskService extends FirebaseMessagingService {
 
     private void notifyPlayer(String qid, Map<String, String> data, boolean info) {
         NotificationManager manager = getSystemService(NotificationManager.class);
+        Uri ring = Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.ask);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL, "Team questions", NotificationManager.IMPORTANCE_HIGH);
-            channel.enableVibration(true);
-            manager.createNotificationChannel(channel);
+            manager.deleteNotificationChannel("questions"); // from the first version
+            NotificationChannel ask = new NotificationChannel(ASK, "Team questions", NotificationManager.IMPORTANCE_HIGH);
+            ask.setSound(ring, new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            ask.enableVibration(true);
+            ask.setVibrationPattern(BUZZ);
+            manager.createNotificationChannel(ask);
+            manager.createNotificationChannel(new NotificationChannel(NOTE, "Notes for captains", NotificationManager.IMPORTANCE_HIGH));
         }
-        NotificationCompat.Builder note = new NotificationCompat.Builder(this, CHANNEL)
+        NotificationCompat.Builder note = new NotificationCompat.Builder(this, info ? NOTE : ASK)
             .setSmallIcon(R.drawable.ic_ball)
             .setColor(0xFFA80F28)
             .setContentTitle(data.get("title"))
             .setContentText(data.get("body"))
             .setStyle(new NotificationCompat.BigTextStyle().bigText(data.get("body")))
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setOngoing(!info)
             .setAutoCancel(info)
             .setContentIntent(pending(qid, -1, false));
-        if (!info) note.setFullScreenIntent(pending(qid, -1, true), true);
+        if (info) note.setDefaults(NotificationCompat.DEFAULT_ALL);
+        else note.setSound(ring).setVibrate(BUZZ).setFullScreenIntent(pending(qid, -1, true), true);
         try {
             JSONArray options = new JSONArray(data.get("options"));
             for (int i = 0; i < Math.min(options.length(), 3); i++) {

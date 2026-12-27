@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { APK_URL, APP_NAME } from "./config";
-import { clearAlert, isAndroidApp, isAndroidBrowser, isDemo, isInstalled, isIphone, onAlert, openSetup, registerPhone, setupStatus, takeLaunch, type Setup } from "./phone";
+import { clearAlert, isAndroidApp, isAndroidBrowser, isDemo, isInstalled, isIphone, onAlert, openSetup, registerPhone, ring, setupStatus, stopRing, takeLaunch, type Setup } from "./phone";
 import type { Backend, Draft, Kind, Question, State } from "./types";
 
 const KINDS: Record<Kind, { label: string; options: string[]; hint: string }> = {
@@ -54,13 +54,21 @@ export function App({ backend }: { backend: Backend }) {
 
   const waiting = state?.questions.filter((q) => q.open && q.mine === null).reverse() ?? [];
   const blocked = waiting.length > 0;
+  // Ring when a new question arrives while the app is open, but not for ones already waiting at start.
+  const known = useRef<Set<string>>(undefined);
+  useEffect(() => {
+    if (!state) return;
+    const fresh = waiting.some((q) => known.current && !known.current.has(q.id) && q.by !== state.me.name);
+    known.current = new Set(state.questions.map((q) => q.id));
+    if (fresh && !document.hidden) ring();
+  }, [state]);
   // Android back button: does nothing while a question is waiting.
   useEffect(() => { (window as { tcBack?: () => boolean }).tcBack = () => { if (!blocked && !location.hash.slice(1)) return false; if (!blocked) go(); return true; }; }, [blocked]);
 
   if (state === undefined) return <main className="app"><div className="page">{error ? <><p role="alert">{error}</p><button className="main" onClick={refresh}>Try again</button></> : <p>Loading…</p>}</div></main>;
   if (state === null) return <main className="app"><Join backend={backend} act={act} /></main>;
   if (blocked) return <Block key={waiting[0].id} q={waiting[0]} left={waiting.length} send={async (pick) => {
-    await act(backend.answer(waiting[0].id, pick)); clearAlert(waiting[0].id).catch(() => {});
+    stopRing(); await act(backend.answer(waiting[0].id, pick)); clearAlert(waiting[0].id).catch(() => {});
   }} />;
 
   const admin = state.me.role === "admin";
