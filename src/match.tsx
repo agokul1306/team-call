@@ -53,7 +53,7 @@ function WhoIsIn({ q, m, s, backend, act, next }: P & { q?: Question; next: () =
   const people = (list: State["members"]) => <ul className="people">{list.map((x) => <li key={x.id}><Shirt m={x} /><span>{x.name}{q.notes[x.id] && <small>{q.notes[x.id]}</small>}</span></li>)}</ul>;
   return <>
     <Tally q={q} total={s.members.length} />
-    {q.open && <Seg label="Your answer" items={q.options.map((o, i) => [i, o])} value={q.mine} pick={(i) => run(backend.answer(q.id, i), "Answer changed.")} />}
+    {q.open && <Seg cls="answer" label="Your answer" items={q.options.map((o, i) => [i, o])} value={q.mine} pick={(i) => run(backend.answer(q.id, i), "Answer changed.")} />}
     {q.open && q.mine !== null && <form className="inline" onSubmit={(e) => { e.preventDefault(); void run(backend.note(q.id, mine), "Note saved."); }}><label>Your note (optional)<input id="note" maxLength={80} placeholder="Coming 10 minutes late" value={mine} onChange={(e) => setMine(e.target.value)} /></label><button className="btn">Save</button></form>}
     {note}
     {admin && !m.xi && <button className="main" onClick={next}>Next: pick the playing XI</button>}

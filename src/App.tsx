@@ -7,7 +7,7 @@ import { AppAdmin, Start, Waiting } from "./start";
 import { clearAlert, isAndroidApp, isDemo, onAlert, openSetup, registerPhone, ring, setupStatus, stopRing, takeLaunch, type Setup } from "./phone";
 import { useUpdate } from "./update";
 import type { Backend, HomeData, Question, State } from "./types";
-import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, KINDS, msg, Row, runs, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon } from "./ui";
+import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, KINDS, msg, Row, runs, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon, Crest, Logo } from "./ui";
 
 const store = { get: () => { try { const h = JSON.parse(localStorage.getItem("tc-home") || "null") as HomeData | null; return h?.state?.matches ? h : undefined; } catch { return undefined; } },
   set: (h: HomeData | null) => { try { localStorage.setItem("tc-home", JSON.stringify(h)); } catch { /* private mode */ } } };
@@ -117,7 +117,7 @@ function Block({ q, left, send }: { q: Question; left: number; send: (n: number)
   const short = q.options.length > 1 && q.options.every((o) => o.length < 13);
   return (
     <main className={`app block ${q.kind}`}>
-      <Ball />
+      <Ball /><Logo />
       <div className="say">
         <p className="who">{q.by ?? "Your captain"} {q.kind === "update" ? "says" : "asks"}{left > 1 && `, 1 of ${left}`}</p>
         <h1>{q.title}</h1>
@@ -142,13 +142,13 @@ function Home({ s, backend, asks }: { s: State; backend: Backend; asks: number }
   const open = s.questions.filter((q) => q.open && q.kind !== "match"), past = s.questions.filter((q) => !q.open && q.kind !== "match").slice(0, 8);
   const noResult = admin ? s.matches.filter((m) => !m.cancelled && !m.result && !current(m)).slice(0, 2) : [];
   return <>
-    <header className="top"><div><h1>{s.team.name}</h1>{won + lost + tied > 0 && <p>{won} won, {lost} lost{tied > 0 && `, ${tied} tied`}</p>}</div><a href="#team">{s.members.length} {s.members.length === 1 ? "player" : "players"}</a></header>
+    <header className="top homehead"><Crest name={s.team.name} us /><div><h1>{s.team.name}</h1>{won + lost + tied > 0 && <p>{won} won, {lost} lost{tied > 0 && `, ${tied} tied`}</p>}</div><a href="#team">{s.members.length} {s.members.length === 1 ? "player" : "players"}</a></header>
     <div className="page">
+      {matches[0] ? <Ticket m={matches[0]} s={s} hero /> : <div className="ticket hero none"><Ball /><div className="poster"><div><h2>No match planned</h2><p>{admin ? "Tap + to create the next one." : "You'll get an alert when the captain plans the next one."}</p></div></div></div>}
       {update && (update.apk ? <a className="nudge" href={update.apk} target="_blank" rel="noreferrer"><b>A new version is ready.</b> Tap to download it, then open the file. Your team stays.</a> : <button className="nudge" onClick={() => location.reload()}><b>A new version is ready.</b> Tap to update.</button>)}
       <SetupCard register={() => registerPhone(backend, s.me.id)} />
       {asks > 0 && <a className="nudge" href="#app"><b>{asks === 1 ? "1 new team is" : `${asks} new teams are`} waiting.</b> Tap to approve.</a>}
       <FirstSteps s={s} />
-      {matches[0] ? <Ticket m={matches[0]} s={s} hero /> : <div className="ticket hero none"><Ball /><div className="fixture"><div><h2>No match planned</h2><p>{admin ? "Tap + to create the next one." : "You'll get an alert when the captain plans the next one."}</p></div></div></div>}
       {matches.slice(1, 3).map((m) => <Ticket key={m.id} m={m} s={s} />)}
       {matches.length > 3 && <a className="btn" href="#matches">See all {matches.length} matches</a>}
       {noResult.map((m) => <a key={m.id} className="nudge" href={`#match-${m.id}`}><b>How did it go?</b> Add the result of {m.title}.</a>)}

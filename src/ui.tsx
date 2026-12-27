@@ -14,7 +14,7 @@ export const COLORS: Record<Color, string> = { cherry: "#a80f28", royal: "#17439
 const PATHS = {
   home: "M4 11 12 4l8 7v9h-5v-6H9v6H4z", list: "M5 5h14v15H5zM5 10h14M9 3v4M15 3v4", team: "M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3.200 2.700 3.500 5.500",
   me: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c.6-4.500 3.500-7 8-7s7.400 2.500 8 7", plus: "M12 5v14M5 12h14", back: "M15 5l-7 7 7 7", yes: "M5 13l4.500 4.500L19 7", no: "M6 6l12 12M18 6 6 18",
-  bat: "M14 10 20 4M15.500 11.500 8 19c-1.200 1.200-2.800 1.200-3.700.3-1-1-.9-2.600.3-3.700L12.500 8z", coin: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 8h6M9 11h6M9 8c5 0 5 6 0 6l4.500 4", horn: "M4 10v4h3l9 4V6L7 10zM19 9.500c1 1.500 1 3.500 0 5M8 14.500 9.500 20",
+  bat: "M20.500 3.500 17 7M12.500 6.500l5 5-7.700 7.700a2.500 2.500 0 0 1-3.500 0L4.800 17.700a2.500 2.500 0 0 1 0-3.500zM19 20.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", coin: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 8h6M9 11h6M9 8c5 0 5 6 0 6l4.500 4", horn: "M4 10v4h3l9 4V6L7 10zM19 9.500c1 1.500 1 3.500 0 5M8 14.500 9.500 20",
   ask: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.500 9.500c.3-3 5-2.800 5 0 0 1.800-2.500 2-2.500 4M12 16.700v.1", pin: "M12 21c4.500-5 6.500-8 6.500-11a6.500 6.500 0 0 0-13 0c0 3 2 6 6.500 11zM12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", next: "M9 5l7 7-7 7",
 } as const;
 export type Icon = keyof typeof PATHS;
@@ -27,6 +27,10 @@ export const Logo = () => <svg className="logo" viewBox="0 -114 1134 428" role="
   <mask id="logo-gap" maskUnits="userSpaceOnUse" x="-50" y="-200" width="1300" height="700"><path d="M-50-200h1300v700H-50z" fill="#fff" stroke="none" /><path d="M430 30V170M538 30V284" stroke="#000" strokeWidth="88" /></mask>
   <path d="M30-84V170M166 30L104 92L182 170M430 30V170M538 30V284M822-38V112Q822 170 880 170H886M778 30H886M976 170V96A64 66 0 0 1 1104 96V170" />
   <g mask="url(#logo-gap)"><circle cx="632" cy="100" r="70" /><circle className="dot" cx="336" cy="100" r="100" stroke="none" /><g transform="translate(320 100) rotate(28)" className="cut" strokeWidth="9"><path d="M-9-90V90M9-90V90M-37 -72h12M-37 -48h12M-37 -24h12M-37 0h12M-37 24h12M-37 48h12M-37 72h12M25 -72h12M25 -48h12M25 -24h12M25 0h12M25 24h12M25 48h12M25 72h12" /></g></g></svg>;
+
+// A team's crest: a shield with its initials. Ours is filled, the opponent's is an outline.
+export const Crest = ({ name, us }: { name: string; us?: boolean }) => <svg className={us ? "crest us" : "crest"} viewBox="0 0 100 116" aria-hidden="true"><path d="M50 4 94 16v42c0 27-17 44-44 54C23 102 6 85 6 58V16z" /><path className="in" d="M50 13.500 85.500 23v35c0 22-13.500 35.500-35.500 44.500C28 93.500 14.500 80 14.500 58V23z" />
+  <text x="50" y="71" textAnchor="middle">{name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</text></svg>;
 
 const fmt = (iso: string, o: Intl.DateTimeFormatOptions) => new Date(iso).toLocaleString("en-IN", o);
 export const when = (iso: string) => fmt(iso, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -70,7 +74,7 @@ export function Tally({ q, total }: { q: Question; total: number }) {
   if (!q.answers) return <p className="tally">{q.answered} of {total} answered</p>;
   const wait = Math.max(0, total - q.answered);
   return <>
-    {q.kind === "match" ? <div className="eleven" role="img" aria-label={`${count(q, 0)} of 11 players in`}>{Array.from({ length: 11 }, (_, i) => <i key={i} className={i < count(q, 0) ? "on" : ""} />)}</div>
+    {q.kind === "match" ? <div className="eleven" role="img" aria-label={`${count(q, 0)} of 11 players in`}>{Array.from({ length: 11 }, (_, i) => <i key={i} className={i < count(q, 0) ? "on" : ""} style={{ animationDelay: `${i * 40}ms` }} />)}</div>
       : <div className="bar" aria-hidden="true">{q.options.map((_, i) => <i key={i} style={{ width: `${(count(q, i) / Math.max(total, 1)) * 100}%` }} />)}</div>}
     <p className="tally">{q.options.map((o, i) => <span key={i}><b>{count(q, i)}</b> {o}</span>)}{q.open && <span><b>{wait}</b> waiting</span>}</p>
   </>;
@@ -86,12 +90,20 @@ export function ScoreLine({ m, s }: { m: Match; s: State }) {
 }
 export function Ticket({ m, s, hero }: { m: Match; s: State; hero?: boolean }) {
   const q = s.questions.find((x) => x.id === m.qid), st = stage(m), series = s.series.find((x) => x.id === m.seriesId);
-  return <a className={hero ? "ticket hero" : "ticket"} href={`#match-${m.id}`}>
-    {hero && <Ball />}
+  const reply = m.innings.length ? <ScoreLine m={m} s={s} /> : q ? <><Tally q={q} total={s.members.length} />{q.mine !== null && <p className="mine">You: <b>{q.options[q.mine]}</b></p>}</> : <p>{runs(s) ? "The team has not been asked yet." : "The captain has not asked who is in yet."}</p>;
+  if (hero) {
+    const part = m.title.split(" vs ")[0], cup = series && !series.name.includes(" vs ") ? series.name + ", " : "";
+    return <a className="ticket hero" href={`#match-${m.id}`} aria-label={`${m.title}. Open the match`}><Ball />
+      <div className="poster"><p className="what">{cup}{series ? part : st === "live" ? "Match day" : "Next match"}{st === "live" ? <Badge m={m} /> : m.startsAt && <em className="badge soon">{countdown(m.startsAt)}</em>}</p>
+        <div className="versus"><div><Crest name={s.team.name} us /><b>{s.team.name}</b></div><i>vs</i><div><Crest name={m.opponent} /><b>{m.opponent}</b></div></div>
+        {m.startsAt && <p className="at"><b>{fmt(m.startsAt, { weekday: "short", day: "numeric", month: "short" })}, {time(m.startsAt)}</b><span>{m.place && `${m.place}, `}{m.overs} overs</span></p>}</div>
+      <div className="stub">{reply}</div></a>;
+  }
+  return <a className="ticket" href={`#match-${m.id}`}>
     <div className="fixture">{m.startsAt && <DateBlock iso={m.startsAt} />}<div>{series && <small>{series.name}</small>}<h2>{m.title}</h2>
       {m.startsAt && <p>{time(m.startsAt)}{m.place && `, ${m.place}`}. {m.overs} overs</p>}
       {st === "live" ? <Badge m={m} /> : m.startsAt && <strong>{countdown(m.startsAt)}</strong>}</div></div>
-    <div className="stub">{m.innings.length ? <ScoreLine m={m} s={s} /> : q ? <><Tally q={q} total={s.members.length} />{q.mine !== null && <p className="mine">You: <b>{q.options[q.mine]}</b></p>}</> : <p>{runs(s) ? "The team has not been asked yet." : "The captain has not asked who is in yet."}</p>}</div>
+    <div className="stub">{reply}</div>
   </a>;
 }
 export function Row({ q, s }: { q: Question; s: State }) {

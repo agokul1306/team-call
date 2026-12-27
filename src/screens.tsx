@@ -3,7 +3,7 @@ import { APK_URL, APP_NAME } from "./config";
 import { getLook, setLook, type Look } from "./look";
 import { isAndroidApp, isDemo, isIphone, ring, stopRing, testAlert } from "./phone";
 import type { Backend, Boss, Color, Member, Question, Role, Skill, State } from "./types";
-import { byStart, COLORS, current, go, Head, I, isAdmin, MatchRow, msg, plural, ROLE, runs, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
+import { byStart, COLORS, Crest, current, go, Head, I, isAdmin, MatchRow, msg, plural, ROLE, runs, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
 
 type P = { s: State; backend: Backend; act: Act };
 
@@ -50,7 +50,7 @@ export function Team({ s, backend, act }: P) {
     {m.alerts === false && <em className="badge">Alerts off</em>}
     {m.matches > 0 && <span className="avail">{m.in}/{m.matches}<i style={{ width: `${(m.in / m.matches) * 100}%` }} /></span>}</>;
   const role = (m: Member, r: Role) => { const was = s.members.find((x) => x.role === "captain"); void run(backend.setRole(m.id, r), r === "captain" && was && was.id !== m.id ? `${m.name} is the captain now. ${was.name} is a player again.` : `${m.name} is now ${r === "admin" ? "an admin" : `a ${r}`}.`); };
-  return <><header className="top"><h1>{t.name}</h1>{admin && <a href="#team-edit">Edit</a>}</header><div className="page">
+  return <><header className="top homehead"><Crest name={t.name} us /><h1>{t.name}</h1>{admin && <a href="#team-edit">Edit</a>}</header><div className="page">
     {(t.town || t.ground || t.about) && <section className="about">{t.about && <p>{t.about}</p>}{t.town && <p><I n="pin" />{t.town}</p>}{t.ground && <p><I n="home" />Home ground: {t.ground}</p>}</section>}
     <dl className="crew"><div><dt>Admin</dt><dd>{of("admin")}</dd></div><div><dt>Captain</dt><dd>{of("captain") || "Not chosen"}</dd></div><div><dt>Scorers</dt><dd>{of("scorer") || "Not chosen"}</dd></div></dl>
     <section className="code"><p>Team code</p><strong>{t.code}</strong>
@@ -82,7 +82,7 @@ export function Me({ s, backend, act, boss }: P & { boss: Boss | null }) {
   const me = s.members.find((m) => m.id === s.me.id)!;
   const [name, setName] = useState(me.name), [shirt, setShirt] = useState(me.shirt === null ? "" : String(me.shirt)), [skill, setSkill] = useState<Skill>(me.skill), [look, setL] = useState<Look>(getLook);
   const [playing, setPlaying] = useState(false);
-  return <><header className="top"><div><h1>{me.name}</h1><p>{ROLE[me.role]}</p></div></header><div className="page">
+  return <><header className="top me"><Shirt m={me} /><div><h1>{me.name}</h1><p>{[ROLE[me.role], me.skill].filter(Boolean).join(", ")}</p></div></header><div className="page">
     {boss && <a className="nudge" href="#app"><b>App admin.</b> {boss.requests.length ? `${boss.requests.length} waiting for approval` : `${boss.teams.length} ${boss.teams.length === 1 ? "team" : "teams"}`}</a>}
     {me.matches + me.runs + me.wickets > 0 && <dl className="board"><div><dt>Played</dt><dd>{me.picked}</dd></div><div><dt>Runs</dt><dd>{me.runs}</dd></div><div><dt>Wickets</dt><dd>{me.wickets}</dd></div></dl>}
     <form onSubmit={(e) => { e.preventDefault(); void run(backend.saveMe(name, shirt === "" ? null : Number(shirt), skill), "Saved."); }}>
@@ -91,10 +91,10 @@ export function Me({ s, backend, act, boss }: P & { boss: Boss | null }) {
       <div><p className="lab">You play as</p><Seg cls="wrap" label="You play as" items={(["Batter", "Bowler", "All-rounder", "Keeper"] as Skill[]).map((k) => [k, k])} value={skill} pick={(k) => setSkill(k === skill ? "" : k)} /></div>
       <button className="main">Save</button></form>
     {note}
-    <section><h3>Appearance</h3><Seg label="Appearance" items={[["auto", "Same as phone"], ["light", "Light"], ["dark", "Dark"]]} value={look} pick={(l) => { setL(l); setLook(l); }} /></section>
+    <section><h3>Appearance</h3><div className="looks" role="group" aria-label="Appearance">{([["auto", "Same as phone"], ["light", "Day"], ["dark", "Night"], ["lime", "Lime Night"]] as [Look, string][]).map(([l, text]) => <button type="button" key={l} className={l} aria-pressed={look === l} onClick={() => { setL(l); setLook(l); }}><i><b /><b /><b /></i>{text}</button>)}</div><p><small>Only changes your own phone.</small></p></section>
     {!isDemo && <section><h3>Alert sound</h3><button className="btn" onClick={() => { if (isAndroidApp) void testAlert(); else if (playing) stopRing(); else ring(); setPlaying(!playing); }}>{playing && !isAndroidApp ? "Stop the horn" : "Test the horn"}</button> <button className="btn" onClick={() => { setPlaying(false); if (isAndroidApp) void testAlert(true); else ring(true); }}>Test the soft sound</button><p><small>The horn is for questions you must answer. Updates and reminders use the soft sound.{isIphone && " When the app is closed, your iPhone uses its own sound for both."}</small></p></section>}
     <section><h3>Changing your phone?</h3><p><small>Get a code here, then use it on the new phone. Your name, role and stats move with you.</small></p><MoveCode backend={backend} /></section>
     <Sure label="Leave the team" yes="Yes, leave the team" no="Stay" run={() => run(backend.leave())} />
-    <p><small>{APP_NAME}, version 6</small></p>
+    <p><small>{APP_NAME}, version 7</small></p>
   </div></>;
 }
