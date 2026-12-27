@@ -117,6 +117,7 @@ export function AlertPage({ m, send }: { m?: Match; send: (d: Draft) => Promise<
     <label>Details (optional)<textarea id="ask-detail" rows={3} maxLength={400} value={detail} onChange={(e) => setDetail(e.target.value)} /></label>
     {kind === "other" ? <fieldset><legend>Answers they can pick</legend>{own.map((o, i) => <input key={i} id={`ask-o${i}`} aria-label={`Answer ${i + 1}`} required={i < 2} maxLength={30} value={o} onChange={(e) => setOwn(own.map((x, j) => (j === i ? e.target.value : x)))} />)}
       {own.length < 4 && <button type="button" className="link" onClick={() => setOwn([...own, ""])}>Add an answer</button>}</fieldset> : <p>They tap: <b>{KINDS[kind].options.join(" or ")}</b></p>}
+    <p><small>{kind === "update" ? "Soft sound. For something urgent, send a question: it rings the horn." : "Rings the loud horn."}</small></p>
     {kind !== "update" && <label>Answer by (optional)<input id="ask-by" type="datetime-local" value={by} onChange={(e) => setBy(e.target.value)} /></label>}
     <label>Remind until they answer<select id="ask-remind" value={remind} onChange={(e) => setRemind(+e.target.value)}><option value={30}>Every 30 minutes</option><option value={60}>Every hour</option><option value={180}>Every 3 hours</option><option value={0}>No reminders</option></select></label>
     {error && <p role="alert">{error}</p>}

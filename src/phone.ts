@@ -11,7 +11,7 @@ interface TeamAlert {
   token(): Promise<{ token: string }>;
   takeLaunch(): Promise<Launch>;
   clear(o: { qid: string }): Promise<void>;
-  test(): Promise<void>;
+  test(o: { soft: boolean }): Promise<void>;
   addListener(e: "alert", f: () => void): Promise<PluginListenerHandle>;
 }
 const native = registerPlugin<TeamAlert>("TeamAlert");
@@ -60,7 +60,7 @@ export async function takeLaunch(): Promise<Launch> {
   history.replaceState(null, "", location.pathname);
   return { qid: p.get("qid")!, pick: p.has("pick") ? Number(p.get("pick")) : undefined };
 }
-export const testAlert = () => native.test();
+export const testAlert = (soft = false) => native.test({ soft });
 export async function clearAlert(qid: string) {
   if (isAndroidApp) return native.clear({ qid });
   if (webPush) for (const n of await (await navigator.serviceWorker.ready).getNotifications({ tag: qid })) n.close();
@@ -75,21 +75,25 @@ export function onAlert(f: () => void) {
 
 // The horn, for questions that arrive while the web version is open. The Android app plays it by itself.
 // Browsers only allow sound after the first tap, so the audio is prepared then.
-let audio: AudioContext | undefined, horn: AudioBuffer | undefined, playing: AudioBufferSourceNode | undefined;
+let audio: AudioContext | undefined, horn: AudioBuffer | undefined, blip: AudioBuffer | undefined, playing: AudioBufferSourceNode | undefined;
 if (!isAndroidApp && !isDemo) addEventListener("pointerdown", () => {
   if (audio) return void audio.resume();
   audio = new AudioContext();
   void audio.resume();
-  fetch("./horn.mp3").then((r) => r.arrayBuffer()).then((b) => audio!.decodeAudioData(b)).then((b) => { horn = b; }).catch((e) => console.warn("horn", e));
+  const load = (file: string) => fetch(file).then((r) => r.arrayBuffer()).then((b) => audio!.decodeAudioData(b));
+  load("./horn.mp3").then((b) => { horn = b; }).catch((e) => console.warn("horn", e));
+  load("./soft.mp3").then((b) => { blip = b; }).catch((e) => console.warn("soft sound", e));
 });
-export function ring() {
+/** The horn for a question that needs an answer, or the short soft sound for an update. */
+export function ring(soft = false) {
   if (isAndroidApp) return;
   stopRing();
-  navigator.vibrate?.([700, 300, 700, 500, 700, 300, 700]); // iPhone has no web vibration
-  if (!audio || !horn) { if (audio) setTimeout(() => { if (horn && !playing) ring(); }, 700); return; } // first tap: still loading
+  navigator.vibrate?.(soft ? 90 : [700, 300, 700, 500, 700, 300, 700]); // iPhone has no web vibration
+  const sound = soft ? blip : horn;
+  if (!audio || !sound) { if (audio) setTimeout(() => { if ((soft ? blip : horn) && !playing) ring(soft); }, 700); return; } // first tap: still loading
   void audio.resume();
   playing = audio.createBufferSource();
-  playing.buffer = horn; playing.connect(audio.destination); playing.start();
+  playing.buffer = sound; playing.connect(audio.destination); playing.start();
 }
 export function stopRing() {
   navigator.vibrate?.(0);

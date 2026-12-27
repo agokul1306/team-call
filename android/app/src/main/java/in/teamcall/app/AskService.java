@@ -24,7 +24,7 @@ public class AskService extends FirebaseMessagingService {
 
     // Android fixes a channel's sound once it exists, so a new sound needs a new channel name.
     static final String ASK = "questions-horn";
-    static final String NOTE = "captain-notes";
+    static final String SOFT = "updates-soft";
     // About 10 seconds of buzzing, in step with the ring. Both stop when the player answers.
     static final long[] BUZZ = { 0, 700, 300, 700, 500, 700, 300, 700, 500, 700, 300, 700, 500, 700, 300, 700, 500, 700, 300, 700 };
 
@@ -64,31 +64,35 @@ public class AskService extends FirebaseMessagingService {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** The horn, as a real question would sound it. */
-    static void test(Context c) {
+    /** The horn as a real question would sound it, or the soft sound of an update. */
+    static void test(Context c, boolean soft) {
         Map<String, String> data = new HashMap<>();
         data.put("title", "This is a test");
-        data.put("body", "A question from your captain sounds like this.");
+        data.put("kind", soft ? "update" : "match");
+        data.put("body", soft ? "An update sounds like this." : "A question from your captain sounds like this.");
         data.put("options", "[]");
         notifyPlayer(c, "test", data, false);
     }
 
     private static void notifyPlayer(Context c, String qid, Map<String, String> data, boolean info) {
         NotificationManager manager = c.getSystemService(NotificationManager.class);
-        Uri ring = Uri.parse("android.resource://" + c.getPackageName() + "/" + R.raw.ask);
+        // The horn is only for questions that need an answer. Updates and notes get a short, soft sound.
+        boolean soft = info || "update".equals(data.get("kind"));
+        Uri ring = Uri.parse("android.resource://" + c.getPackageName() + "/" + (soft ? R.raw.soft : R.raw.ask));
+        long[] buzz = soft ? new long[] { 0, 90 } : BUZZ;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.deleteNotificationChannel("questions"); // from earlier versions
             manager.deleteNotificationChannel("questions-ring");
-            NotificationChannel ask = new NotificationChannel(ASK, "Team questions", NotificationManager.IMPORTANCE_HIGH);
+            manager.deleteNotificationChannel("captain-notes");
+            NotificationChannel ask = new NotificationChannel(soft ? SOFT : ASK, soft ? "Updates and reminders (soft)" : "Questions to answer (horn)", NotificationManager.IMPORTANCE_HIGH);
             ask.setSound(ring, new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setUsage(soft ? AudioAttributes.USAGE_NOTIFICATION : AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             ask.enableVibration(true);
-            ask.setVibrationPattern(BUZZ);
+            ask.setVibrationPattern(buzz);
             manager.createNotificationChannel(ask);
-            manager.createNotificationChannel(new NotificationChannel(NOTE, "Notes for captains", NotificationManager.IMPORTANCE_HIGH));
         }
-        NotificationCompat.Builder note = new NotificationCompat.Builder(c, info ? NOTE : ASK)
+        NotificationCompat.Builder note = new NotificationCompat.Builder(c, soft ? SOFT : ASK)
             .setSmallIcon(R.drawable.ic_ball)
             .setColor(0xFFA80F28)
             .setContentTitle(data.get("title"))
@@ -99,11 +103,8 @@ public class AskService extends FirebaseMessagingService {
             .setOngoing(!info && !qid.equals("test"))
             .setAutoCancel(info || qid.equals("test"))
             .setContentIntent(pending(c, qid, -1, false));
-        if (info) note.setDefaults(NotificationCompat.DEFAULT_ALL);
-        else {
-            note.setSound(ring).setVibrate(BUZZ);
-            if (!qid.equals("test")) note.setFullScreenIntent(pending(c, qid, -1, true), true);
-        }
+        note.setSound(ring).setVibrate(buzz);
+        if (!info && !qid.equals("test")) note.setFullScreenIntent(pending(c, qid, -1, true), true);
         try {
             JSONArray options = new JSONArray(data.get("options"));
             for (int i = 0; i < Math.min(options.length(), 3); i++) {

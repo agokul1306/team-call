@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { APK_URL, APP_NAME } from "./config";
 import { getLook, setLook, type Look } from "./look";
-import { isAndroidApp, isDemo, ring, stopRing, testAlert } from "./phone";
+import { isAndroidApp, isDemo, isIphone, ring, stopRing, testAlert } from "./phone";
 import type { Backend, Boss, Color, Member, Question, Role, Skill, State } from "./types";
 import { byStart, COLORS, current, go, Head, I, isAdmin, MatchRow, msg, plural, ROLE, runs, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
 
@@ -92,9 +92,9 @@ export function Me({ s, backend, act, boss }: P & { boss: Boss | null }) {
       <button className="main">Save</button></form>
     {note}
     <section><h3>Appearance</h3><Seg label="Appearance" items={[["auto", "Same as phone"], ["light", "Light"], ["dark", "Dark"]]} value={look} pick={(l) => { setL(l); setLook(l); }} /></section>
-    {!isDemo && <section><h3>Alert sound</h3><button className="btn" onClick={() => { if (isAndroidApp) void testAlert(); else if (playing) stopRing(); else ring(); setPlaying(!playing); }}>{playing && !isAndroidApp ? "Stop the horn" : "Test the horn"}</button></section>}
+    {!isDemo && <section><h3>Alert sound</h3><button className="btn" onClick={() => { if (isAndroidApp) void testAlert(); else if (playing) stopRing(); else ring(); setPlaying(!playing); }}>{playing && !isAndroidApp ? "Stop the horn" : "Test the horn"}</button> <button className="btn" onClick={() => { setPlaying(false); if (isAndroidApp) void testAlert(true); else ring(true); }}>Test the soft sound</button><p><small>The horn is for questions you must answer. Updates and reminders use the soft sound.{isIphone && " When the app is closed, your iPhone uses its own sound for both."}</small></p></section>}
     <section><h3>Changing your phone?</h3><p><small>Get a code here, then use it on the new phone. Your name, role and stats move with you.</small></p><MoveCode backend={backend} /></section>
     <Sure label="Leave the team" yes="Yes, leave the team" no="Stay" run={() => run(backend.leave())} />
-    <p><small>{APP_NAME}, version 5</small></p>
+    <p><small>{APP_NAME}, version 6</small></p>
   </div></>;
 }

@@ -71,8 +71,17 @@ with sync_playwright() as p:
         arun.goto(U); arun.wait_for_selector('text=A new version is ready')
         # Arun moves to a new phone; the old one is out
         arun.goto(U+'#me'); arun.click('text="Get a code"'); mv = arun.inner_text('.move strong')
-        xc, new = phone('new'); new.click('text=I changed my phone'); new.fill('#move-code','WRONG-CODE'); new.click('form .main'); new.wait_for_selector('text=wrong or too old'); new.fill('#move-code',mv.lower()); new.click('form .main'); new.wait_for_selector('.hero'); new.goto(U+'#me'); new.wait_for_selector('.top >> text=Scorer'); assert new.input_value('#me-shirt')=='18'; xc.close()
+        xc, new = phone('new'); new.click('text=I changed my phone'); new.fill('#move-code','WRONG-CODE'); new.click('form .main'); new.wait_for_selector('text=wrong or too old'); new.fill('#move-code',mv.lower()); new.click('form .main'); new.wait_for_selector('.hero'); new.goto(U+'#me'); new.wait_for_selector('.top >> text=Scorer'); assert new.input_value('#me-shirt')=='18'
         arun.goto(U); arun.reload(); arun.wait_for_selector('text=I changed my phone')
+        # with the app open: an update plays the soft sound, a question plays the horn
+        new.add_init_script('window.heard=[]; const st=AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start=function(...a){heard.push(this.buffer.duration<2?"soft":"horn"); return st.apply(this,a)}')
+        new.goto(U+'#me'); new.reload(); new.wait_for_selector('#me-shirt'); new.click('.top'); new.wait_for_timeout(1000)
+        new.click('text=Test the soft sound'); new.click('text=Test the horn'); assert new.evaluate('heard')==['soft','horn'], new.evaluate('heard'); new.click('text=Stop the horn')
+        for kind, title, sound in (('Update','Nets at 5','soft'),('Question','Lunch after?','horn')):
+            cap.goto(U+'#alert'); cap.click(f'.kinds >> text="{kind}"'); cap.fill('#ask-title',title); cap.click('text=Send to everyone')
+            if sound=='horn': cap.wait_for_selector(f'.block >> text={title}'); cap.click('.picks button >> nth=0')   # the sender of an update is not asked
+            cap.wait_for_selector('.hero'); new.wait_for_selector(f'.block >> text={title}', timeout=40000); new.wait_for_timeout(300); assert new.evaluate('heard')[-1]==sound, (kind, new.evaluate('heard'))
+            new.evaluate('heard.push("-")'); new.click('.picks button >> nth=0'); new.wait_for_selector('.block', state='detached')
         # opens without signal
         cap.goto(U); cap.wait_for_selector('.hero'); cap.wait_for_timeout(500); cc.set_offline(True); cap.reload(); cap.wait_for_selector('.hero >> text=Kings'); cc.set_offline(False)
     assert not errs, errs

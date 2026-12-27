@@ -56,13 +56,13 @@ export function App({ backend }: { backend: Backend }) {
 
   const waiting = state?.questions.filter((q) => q.open && q.mine === null).reverse() ?? [];
   const blocked = waiting.length > 0;
-  // Sound the horn when a new question arrives while the app is open, but not for ones already waiting at start.
+  // Sound the horn (or the soft sound, for an update) when a new question arrives while the app is open, but not for ones already waiting at start.
   const known = useRef<Set<string>>(undefined);
   useEffect(() => {
     if (!state) return;
-    const fresh = waiting.some((q) => known.current && !known.current.has(q.id) && q.by !== state.me.name);
+    const fresh = waiting.filter((q) => known.current && !known.current.has(q.id) && q.by !== state.me.name);
     known.current = new Set(state.questions.map((q) => q.id));
-    if (fresh && !document.hidden) ring();
+    if (fresh.length && !document.hidden) ring(fresh.every((q) => q.kind === "update"));
   }, [state]);
   // Android back button: does nothing while a question is waiting.
   useEffect(() => { (window as { tcBack?: () => boolean }).tcBack = () => { if (!blocked && !location.hash.slice(1)) return false; if (!blocked) go(); return true; }; }, [blocked]);

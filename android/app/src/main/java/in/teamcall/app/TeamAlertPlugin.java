@@ -125,7 +125,7 @@ public class TeamAlertPlugin extends Plugin {
 
     @PluginMethod
     public void test(PluginCall call) {
-        AskService.test(getContext());
+        AskService.test(getContext(), Boolean.TRUE.equals(call.getBoolean("soft", false)));
         call.resolve();
     }
 
