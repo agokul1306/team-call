@@ -1,0 +1,61 @@
+:root { color-scheme: light dark; --bg: light-dark(#fff, #171113); --ink: light-dark(#21161a, #f6eef0); --soft: light-dark(#6b5a5f, #b9a7ac);
+  --line: light-dark(#e6dcdf, #3a2c30); --cherry: #a80f28; --tint: light-dark(#a80f28, #ff8a9b); --teal: #0b5a60; --willow: #efbf62; --indigo: #35307a; --top: var(--safe-area-inset-top, env(safe-area-inset-top)); --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom)); --head: "Barlow Semi Condensed", "Arial Narrow", sans-serif; }
+:root[data-theme=light] { color-scheme: light } :root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 Barlow, system-ui, sans-serif; -webkit-tap-highlight-color: transparent }
+h1, h2, h3, p, ul, ol { margin: 0 } h1, h2, h3 { font-family: var(--head); line-height: 1.1; text-wrap: balance; overflow-wrap: anywhere }
+h2 { font-size: 24px } h3 { font-size: 19px } small { font-size: 14px; color: var(--soft) } .big { font-size: 32px }
+button, input, textarea, select { font: inherit; color: inherit } button, a { touch-action: manipulation } button { cursor: pointer }
+:focus-visible { outline: 3px solid var(--willow); outline-offset: 2px }
+[role=alert] { color: light-dark(#a80f28, #ff9aa8); font-weight: 600 }
+.app { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg) }
+.page { padding: 20px 18px calc(28px + var(--bottom)); display: grid; gap: 18px; align-content: start; width: 100%; max-width: 640px; margin: 0 auto; flex: 1 }
+.banner { padding: 10px 18px; background: var(--willow); color: #21161a }
+.top { background: var(--cherry); color: #fff; padding: calc(16px + var(--top)) 18px 16px; display: flex; gap: 14px; align-items: center; justify-content: space-between }
+.top h1 { font-size: 27px } .top a { color: #fff; text-decoration: none; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; white-space: nowrap; flex: none }
+.top a:first-child + h1 { flex: 1 }
+.main, .btn, .rows button, .seg button { min-height: 48px; border-radius: 10px; border: 1px solid var(--line); background: none; padding: 8px 16px; font-weight: 600; text-decoration: none; color: inherit; display: inline-flex; align-items: center; justify-content: center; text-align: center }
+.main { background: var(--cherry); border-color: var(--cherry); color: #fff; font-size: 18px } .main:disabled { opacity: .6 }
+.rows button { min-height: 44px; padding: 4px 12px; font-size: 15px } .rows .danger { background: var(--cherry); color: #fff }
+.link { border: 0; background: none; padding: 10px 0; min-height: 44px; text-decoration: underline; font-weight: 600; text-align: start }
+.acts { display: flex; flex-wrap: wrap; gap: 8px } section { display: grid; gap: 10px }
+.dock { position: sticky; bottom: 0; padding: 12px 18px calc(14px + var(--bottom)); background: var(--bg); border-top: 1px solid var(--line) }
+.dock .main { width: 100%; max-width: 604px; margin: auto; display: flex; min-height: 56px; font-size: 20px }
+.card { display: grid; gap: 10px; padding: 18px; border-radius: 14px; color: #fff; text-decoration: none; background: var(--cherry) }
+.card h2 { font-size: 27px } .card .kind { font-size: 15px; font-weight: 600 }
+.card.money, .block.money { background: var(--teal) } .card.other, .block.other { background: var(--indigo) } .card.update, .block.update { background: var(--willow); color: #21161a }
+.tally { display: flex; flex-wrap: wrap; gap: 2px 16px } .tally b { font: 700 21px var(--head) }
+.eleven { display: grid; grid-template-columns: repeat(11, 1fr); gap: 5px; max-width: 420px }
+.eleven i { aspect-ratio: 1; border-radius: 50%; border: 2px solid currentColor; opacity: .45 }
+.eleven .on { opacity: 1; background: linear-gradient(100deg, transparent 44%, var(--cherry) 44% 48%, transparent 48% 53%, var(--cherry) 53% 57%, transparent 57%), currentColor }
+.detail .eleven { color: var(--tint) } .detail .eleven .on { background: linear-gradient(100deg, transparent 44%, var(--bg) 44% 48%, transparent 48% 53%, var(--bg) 53% 57%, transparent 57%), currentColor }
+.bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: color-mix(in srgb, currentColor 25%, transparent) } .bar i { background: currentColor } .bar i + i { opacity: .55 }
+.empty { padding: 36px 0; display: grid; gap: 6px }
+.rows { list-style: none; padding: 0 } .rows li { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid var(--line) }
+.rows li > a { flex: 1; display: grid; color: inherit; text-decoration: none; min-height: 44px; align-content: center } .rows span small { display: block }
+.setup { padding: 18px; border-radius: 14px; background: var(--willow); color: #21161a; gap: 8px } .setup small { color: inherit } .setup .rows li { border-color: #21161a33 } .setup .rows button { background: #21161a; color: #fff } .setup [role=alert] { color: #7a0a1c }
+.code strong { font: 700 46px/1 var(--head); letter-spacing: .08em; user-select: all }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px } .seg button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink) } .seg button { padding: 8px 6px }
+.seg.four button { padding: 6px 2px; font-size: 15px }
+label, fieldset { display: grid; gap: 6px; font-weight: 600; border: 0; padding: 0; margin: 0 } legend { margin-bottom: 6px }
+input, textarea, select { width: 100%; min-height: 50px; padding: 10px 12px; border: 1px solid light-dark(#a08e93, #7d686e); border-radius: 10px; background: var(--bg); font-weight: 400 } ::placeholder { color: var(--soft); opacity: 1 }
+details { border-top: 1px solid var(--line); padding-top: 8px } details[open] > :not(summary) { margin-top: 12px } details form { display: grid; gap: 10px } summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; font-weight: 600; cursor: pointer; list-style: none } summary::-webkit-details-marker { display: none } summary::after { content: "+"; font: 700 26px/1 var(--head) } [open] > summary::after { content: "−" }
+.checks { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px } .checks label, .tick { display: flex; align-items: center; gap: 10px; min-height: 44px } input[type=checkbox] { width: 22px; min-height: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--cherry) }
+.squad ol { columns: 2; display: block } .squad li { padding: 3px 0 } .squad b { color: var(--tint) } .map { color: inherit; display: inline-block; padding: 8px 0 }
+ol { padding-inline-start: 22px; display: grid; gap: 10px }
+.ball circle { fill: #c41a36 } .ball path { stroke: #fff; stroke-width: 3 } .ball .stitch { stroke-width: 9; stroke-dasharray: 2.5 7; opacity: .85 }
+.hero { background: var(--cherry); color: #fff; min-height: 250px; position: relative; overflow: hidden; display: flex; align-items: flex-end; padding: calc(20px + var(--top)) 18px 20px } .hero h1 { font-size: 48px; position: relative } .hero .ball { position: absolute; width: 280px; right: -60px; top: -50px }
+.block { background: var(--cherry); color: #fff; position: relative; overflow: hidden; padding: calc(24px + var(--top)) 22px calc(22px + var(--bottom)); justify-content: flex-end; gap: 30px }
+.block .ball { position: absolute; width: min(94%, 400px); right: -24%; top: -9%; rotate: 18deg } .block:not(.match) .ball circle { fill: #ffffff1f } .block.update .ball path { stroke: #21161a }
+.block > div { position: relative; width: 100%; max-width: 560px; margin-inline: auto } .say { display: grid; gap: 12px; margin-top: 230px !important } .say h1 { font-size: 46px; line-height: 1.02 } .say p { font-size: 19px } .who, .by { font-weight: 600 }
+.picks { display: grid; gap: 12px } .picks.two { grid-template-columns: 1fr 1fr } .picks small, .picks p { grid-column: 1 / -1; color: inherit }
+.picks button { min-height: 84px; border: 3px solid currentColor; border-radius: 16px; background: none; color: inherit; font: 700 30px/1.05 var(--head); padding: 10px }
+.picks button:first-of-type { background: #fff; border-color: #fff; color: #21161a } .picks button:disabled { opacity: .6 }
+.demo { min-height: 100dvh; background: light-dark(#f3d79c, #2a1c12); display: grid; gap: 20px } .demo > header { padding: 18px 18px 0; display: grid; gap: 10px; max-width: 560px; align-content: center }
+.demo > header h1 { font-size: 34px } .demo > header small { color: inherit } .demo > header .seg button { border-color: currentColor }
+.handset { position: relative; overflow: auto; transform: translateZ(0) } .handset .app { min-height: 86dvh }
+@media (min-width: 700px) { .demo { grid-template-columns: minmax(0, 1fr) 390px; gap: 5vw; justify-content: center; align-items: center; padding: 24px 5vw } .demo > header { padding: 0 } .demo > header h1 { font-size: 46px }
+  .handset { height: min(800px, calc(100dvh - 48px)); border: 10px solid #170f11; border-radius: 44px; scrollbar-width: none } .handset .app { min-height: 100% } }
+@media (max-width: 699px) { .demo > header p { font-size: 15px } .handset .app { min-height: calc(100dvh - 235px) } .handset .say { margin-top: 70px !important } .handset .say h1 { font-size: 38px } .handset .block { gap: 18px } .handset .block .ball { width: 230px } }
+@media (max-height: 700px) { .say { margin-top: 130px !important } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important } }

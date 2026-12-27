@@ -1,0 +1,50 @@
+# Runs on every push to main. Publishes the web version and the Android APK, both free.
+name: Build Church Guys app
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+concurrency: { group: build, cancel-in-progress: true }
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci && npm test && npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: dist }
+      - id: pages
+        uses: actions/deploy-pages@v5
+  apk:
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci && npm run build && npx cap sync android
+      - name: Add private files
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "::error::Add the KEYSTORE_BASE64 secret (SETUP.md, step 4)"; exit 1; }
+          test -n "$GOOGLE_SERVICES_JSON" || { echo "::error::Add the GOOGLE_SERVICES_JSON secret (SETUP.md, step 4)"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/teamcall.jks"
+          echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+      - name: Build APK
+        working-directory: android
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/teamcall.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: chmod +x gradlew && ./gradlew assembleRelease
+      - name: Publish APK
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk team-call.apk
+          gh release create "build-$GITHUB_RUN_NUMBER" team-call.apk --title "Church Guys build $GITHUB_RUN_NUMBER" --notes "Download team-call.apk on your Android phone."  --target "$GITHUB_SHA"
