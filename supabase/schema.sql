@@ -344,7 +344,7 @@ begin
       where mm.team_id = s.team_id
         and not exists (select 1 from public.answers a where a.question_id = s.id and a.member_id = mm.id)
     ), '[]'::jsonb))) into out from sent s;
-  with gone as (delete from public.alerts returning *)
+  with gone as (delete from public.alerts where id is not null returning *)  -- Supabase refuses a delete without a filter
   select coalesce(out, '[]'::jsonb) || coalesce(jsonb_agg(jsonb_build_object(
     'id', g.question_id, 'kind', 'info', 'title', g.title, 'detail', g.body, 'options', '[]'::jsonb, 'again', false,
     'devices', coalesce((
