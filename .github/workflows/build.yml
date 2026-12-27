@@ -33,17 +33,26 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          test -n "$KEYSTORE_BASE64" || { echo "::error::Add the KEYSTORE_BASE64 secret (SETUP.md, step 4)"; exit 1; }
-          test -n "$GOOGLE_SERVICES_JSON" || { echo "::error::Add the GOOGLE_SERVICES_JSON secret (SETUP.md, step 4)"; exit 1; }
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::warning::No APK yet: add the KEYSTORE_BASE64, KEYSTORE_PASSWORD and GOOGLE_SERVICES_JSON secrets (SETUP.md, step 4). Only checking that the code compiles."
+            exit 0
+          fi
+          echo "READY=1" >> "$GITHUB_ENV"
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/teamcall.jks"
           echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+      - name: Check that it compiles
+        if: env.READY != '1'
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug
       - name: Build APK
+        if: env.READY == '1'
         working-directory: android
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/teamcall.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: chmod +x gradlew && ./gradlew assembleRelease
       - name: Publish APK
+        if: env.READY == '1'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk team-call.apk
