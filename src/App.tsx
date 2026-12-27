@@ -49,8 +49,8 @@ export function App({ backend }: { backend: Backend }) {
     return () => { clearInterval(t); removeEventListener("hashchange", nav); document.removeEventListener("visibilitychange", visible); };
   }, [backend, refresh, wake]);
 
-  const joined = !!state;
-  useEffect(() => { if (joined) registerPhone(backend).catch((e) => console.warn("push setup", e)); }, [joined, backend]);
+  const myId = state?.me.id;
+  useEffect(() => { if (myId) registerPhone(backend, myId).catch((e) => console.warn("push setup", e)); }, [myId, backend]);
 
   const waiting = state?.questions.filter((q) => q.open && q.mine === null).reverse() ?? [];
   const blocked = waiting.length > 0;
@@ -71,7 +71,7 @@ export function App({ backend }: { backend: Backend }) {
       {q ? <Detail q={q} s={state} backend={backend} act={act} />
         : route === "team" ? <Team s={state} backend={backend} act={act} />
         : route === "ask" && admin ? <Ask send={async (d) => { await act(backend.ask(d)); go(); }} />
-        : <Home s={state} />}
+        : <Home s={state} backend={backend} />}
     </main>
   );
 }
@@ -115,7 +115,7 @@ function Tally({ q, total }: { q: Question; total: number }) {
     <p className="tally">{q.options.map((o, i) => <span key={i}><b>{n[i]}</b> {o}</span>)}{q.open && <span><b>{wait}</b> waiting</span>}</p>
   </>;
 }
-function Home({ s }: { s: State }) {
+function Home({ s, backend }: { s: State; backend: Backend }) {
   // A match stays on top until it starts, even after answers close.
   const live = (q: Question) => q.open || (!q.cancelled && !!q.startsAt && +new Date(q.startsAt) > Date.now());
   const open = s.questions.filter(live), past = s.questions.filter((q) => !live(q));
@@ -124,7 +124,7 @@ function Home({ s }: { s: State }) {
   return <>
     <header className="top"><h1>{s.team.name}</h1><a href="#team">{s.members.length} {s.members.length === 1 ? "player" : "players"}</a></header>
     <div className="page">
-      <SetupCard />
+      <SetupCard register={() => registerPhone(backend, s.me.id)} />
       {open.map(card)}
       {!open.length && <div className="empty"><h2>Nothing to answer</h2><p>{s.me.role === "admin" ? "Ask the team about the next match." : "You'll get an alert when the captain asks something."}</p></div>}
       {past.length > 0 && <><h3>Closed</h3><ul className="rows">{past.map((q) => <li key={q.id}><a href={`#q-${q.id}`}>{q.title}<small>{q.cancelled ? "Cancelled" : when(q.startsAt ?? q.at)}</small></a></li>)}</ul></>}
@@ -135,15 +135,15 @@ function Home({ s }: { s: State }) {
 
 /* ---------- permissions ---------- */
 const STEPS: [keyof Setup, string][] = [["notifications", "Notifications"], ["fullScreen", "Show on the lock screen"], ["overlay", "Appear on top of other apps"], ["battery", "Run without battery limits"]];
-function SetupCard() {
+function SetupCard({ register }: { register: () => Promise<void> }) {
   const [s, setS] = useState<Partial<Setup>>({});
   const [error, setError] = useState("");
   const load = useCallback(() => { setupStatus().then(setS).catch(() => {}); }, []);
   useEffect(() => { load(); addEventListener("focus", load); document.addEventListener("visibilitychange", load); return () => { removeEventListener("focus", load); document.removeEventListener("visibilitychange", load); }; }, [load]);
   const todo = STEPS.filter(([k]) => s[k] === false);
-  if (!todo.length) return null;
+  if (!todo.length && !error) return null;
   return <section className="setup"><h2>Turn on team alerts</h2><p>Without these, you may miss the captain's questions.</p>
-    <ul className="rows">{todo.map(([k, label]) => <li key={k}>{label}<button onClick={async () => { try { await openSetup(k); setError(""); } catch (e) { setError(msg(e)); } load(); }}>Allow</button></li>)}</ul>
+    <ul className="rows">{todo.map(([k, label]) => <li key={k}>{label}<button onClick={async () => { try { await openSetup(k); await register(); setError(""); } catch (e) { setError(msg(e)); } load(); }}>Allow</button></li>)}</ul>
     {isAndroidApp && <p><small>On Xiaomi, Vivo, Oppo and Realme phones, also turn on Autostart. <button className="link" onClick={() => openSetup("app")}>Open app settings</button></small></p>}
     {error && <p role="alert">{error}</p>}</section>;
 }

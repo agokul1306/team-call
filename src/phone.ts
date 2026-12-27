@@ -35,18 +35,19 @@ export async function openSetup(which: keyof Setup | "app") {
 }
 
 let saved = "";
-export async function registerPhone(b: Backend) {
+// Safe to call often: it only talks to the server when the phone or the player changed.
+export async function registerPhone(b: Backend, member: string) {
   if (isAndroidApp) {
     const { token } = await native.token();
-    if (token !== saved) await b.registerDevice("android", token, null);
-    saved = token;
+    if (member + token !== saved) await b.registerDevice("android", token, null);
+    saved = member + token;
   } else if (webPush && Notification.permission === "granted" && VAPID_PUBLIC) {
     const reg = await navigator.serviceWorker.ready;
     const key = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
     const sub = (await reg.pushManager.getSubscription()) ??
       (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
-    if (sub.endpoint !== saved) await b.registerDevice("web", sub.endpoint, sub.toJSON());
-    saved = sub.endpoint;
+    if (member + sub.endpoint !== saved) await b.registerDevice("web", sub.endpoint, sub.toJSON());
+    saved = member + sub.endpoint;
   }
 }
 

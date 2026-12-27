@@ -36,6 +36,7 @@ const ui = (s) => new Promise((ok, no) => { const c = spawn("python3", ["test/e2
 try {
   await ui("join");
   const arun = (await db.query("select id from public.members where name='Arun'")).rows[0].id;
+  assert.equal((await db.query("delete from public.devices where token='https://push.test/arun' returning member_id")).rows[0]?.member_id, arun, "allowing notifications registers the phone at once");
   const ec = createECDH("prime256v1"); ec.generateKeys();
   const sub = { endpoint: "https://localhost:5101/x", keys: { p256dh: ec.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") } };
   for (const [t, k, s] of [["good", "android", null], ["dead", "android", null], [sub.endpoint, "web", JSON.stringify(sub)]]) await db.query("insert into public.devices(token,member_id,kind,sub) values($1,$2,$3,$4)", [t, arun, k, s]);

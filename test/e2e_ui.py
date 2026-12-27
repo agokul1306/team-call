@@ -7,10 +7,13 @@ with sync_playwright() as p:
         f = tmp/f'{n}.json'; c = b.new_context(viewport={'width':390,'height':800}, storage_state=str(f) if f.exists() else None); g = c.new_page(); g.goto(U); return c, g
     cc, cap = phone('cap'); ac, arun = phone('arun')
     if step == 'join':
+        # an iPhone-style player: joins first, allows notifications afterwards
+        arun.add_init_script('''let p="default"; Object.defineProperty(Notification,"permission",{get:()=>p}); Notification.requestPermission=async()=>p="granted";
+          PushManager.prototype.getSubscription=async()=>null; PushManager.prototype.subscribe=async()=>({endpoint:"https://push.test/arun",toJSON:()=>({endpoint:"https://push.test/arun"})});'''); arun.reload()
         cap.click('text=Create a team'); assert cap.input_value('#join-team')=='Church Guys'; cap.fill('#join-name','Vijay'); cap.click('button[type=submit], form .main')
         cap.click('text=1 player'); code = cap.inner_text('.code strong')
         arun.fill('#join-team','NOPE123'); arun.fill('#join-name','Arun'); arun.click('form .main'); arun.wait_for_selector('text=That team code is not right')
-        arun.fill('#join-team',code.lower()); arun.click('form .main'); arun.wait_for_selector('text=Nothing to answer'); assert not arun.locator('.dock').count()
+        arun.fill('#join-team',code.lower()); arun.click('form .main'); arun.wait_for_selector('text=Nothing to answer'); arun.click('.setup button'); arun.wait_for_selector('.setup', state='detached'); arun.wait_for_timeout(500); assert not arun.locator('.dock').count()
     if step == 'ask':
         cap.click('.dock a'); cap.fill('#ask-title','Sunday vs Royals'); cap.fill('#ask-starts',(datetime.datetime.now()+datetime.timedelta(days=2)).strftime('%Y-%m-%dT07:00')); cap.fill('#ask-place','College ground'); cap.click('text=Send to everyone'); cap.wait_for_selector('.block')
     if step == 'answer':
