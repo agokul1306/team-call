@@ -69,6 +69,8 @@ export interface Backend {
   markPaid(qid: string, member: string, paid: boolean): Promise<void>;
   leave(): Promise<void>;
   close(qid: string): Promise<void>;
+  deleteAlert(qid: string): Promise<void>;
+  deleteMatch(mid: string): Promise<void>;
   remind(qid: string): Promise<void>;
   setRole(id: string, role: Role): Promise<void>;
   setCaptain(id: string): Promise<void>; // an admin keeps the admin role

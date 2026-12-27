@@ -93,7 +93,71 @@ with sync_playwright() as p:
         cap.goto(U+'#alerts'); cap.reload(); cap.click('.row >> text=Balls'); cap.wait_for_selector('.paid >> text=of ₹400 collected'); cap.click('.paid li button >> nth=0'); cap.wait_for_selector('.paid h3 >> text=₹200'); cap.wait_for_selector('.paid [aria-pressed=true]')
         # one person can be the admin and the captain
         cap.goto(U+'#team'); cap.select_option('#team-cap', label='Vijay (admin)'); cap.wait_for_selector('text=Vijay is the captain now'); cap.goto(U+'#me'); cap.wait_for_selector('.top >> text=Admin and captain'); assert cap.locator('.tabs .ask').count()
+        # an alert and a match can be deleted for good
+        cap.goto(U+'#alerts'); cap.click('.row >> text=Balls'); cap.click('text=Delete this alert'); cap.click('text=Yes, delete it'); cap.wait_for_selector('h1 >> text=Alerts'); cap.wait_for_selector('.row >> text=Balls', state='detached')
+        cap.goto(U+'#matches'); n = cap.locator('.ticket').count(); cap.click('.ticket >> nth=-1'); cap.click('text=Delete this match'); cap.click('text=Yes, delete it'); cap.wait_for_selector('h1 >> text=Matches'); cap.wait_for_timeout(500); assert cap.locator('.ticket').count() == n-1
         # opens without signal
         cap.goto(U); cap.wait_for_selector('.hero'); cap.wait_for_timeout(500); cc.set_offline(True); cap.reload(); cap.wait_for_selector('.hero'); cc.set_offline(False)
+    if step == 'messy':
+        import urllib.request
+        def sql(q): urllib.request.urlopen(urllib.request.Request(U+'test-sql', data=q.encode(), method='POST')).read()
+        def fresh(g, at=''): g.goto('about:blank'); g.goto(U+at)
+        # an empty team: every page opens
+        cap.click('text=Start a team'); cap.fill('#join-team','Church Guys'); cap.fill('#join-name','Gokul'); cap.click('form .main'); cap.wait_for_selector('text=Set up your team')
+        for h, t in (('','No match planned'),('matches','No match planned yet'),('alerts','No alerts yet'),('team','1 player'),('me','Admin'),('plus','Create a match'),('new-again','What are you playing?'),('new','What are you playing?')): fresh(cap,'#'+h); cap.wait_for_selector(f'text={t}')
+        fresh(cap,'#team'); code = cap.inner_text('.code strong')
+        bc, bala = phone('bala'); jc, john = phone('john')
+        for g, n in ((arun,'Arun'),(bala,'Bala'),(john,'John')): g.fill('#join-code',code); g.fill('#join-name',n); g.click('form .main'); g.wait_for_selector('.tabs')
+        # a new captain gets the + button without doing anything
+        fresh(cap,'#team'); cap.select_option('#team-cap', label='John'); cap.wait_for_selector('text=John is the captain now'); john.wait_for_selector('.tabs .ask', timeout=40000)
+        cap.select_option('#team-cap', label='Gokul (admin)'); cap.wait_for_selector('text=Gokul is the captain now'); john.wait_for_selector('.tabs .ask', state='detached', timeout=40000)
+        # John becomes a scorer; a match in two hours, two a side
+        cap.click('.roster summary >> text=John'); cap.click('.roster details[open] .seg >> text="Scorer"'); cap.wait_for_selector('text=John is now a scorer')
+        def make(opp, hours):
+            fresh(cap,'#new'); cap.fill('#new-opp',opp); cap.click('form .main'); cap.fill('#new-overs','2'); cap.fill('#new-side','2'); cap.click('form .main')
+            cap.fill('#new-start-1',(datetime.datetime.now()+datetime.timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M')); cap.click('form .main'); cap.click('text=Create the match'); cap.wait_for_selector('.block')
+        make('Kings',2)
+        cap.dblclick('.picks button >> nth=0'); cap.wait_for_selector('.block', state='detached'); fresh(cap); cap.wait_for_selector('.todo >> text=3 players have not answered')
+        arun.wait_for_selector('.block', timeout=40000); arun.click('.picks button >> nth=0'); arun.wait_for_selector('.hero')
+        fresh(cap); cap.wait_for_selector('.todo >> text=Pick your playing XI'); cap.click('.todo .main'); cap.wait_for_selector('text=Pick the playing XI'); cap.click('text=Save the team'); cap.wait_for_selector('.squad')
+        fresh(cap); cap.wait_for_selector('.todo >> text=Time for the toss')
+        # Arun drops out after the team is picked
+        arun.wait_for_selector('.block', timeout=40000); arun.click('text=Got it'); arun.wait_for_selector('.hero'); arun.click('.hero'); arun.click('.flow button >> nth=0'); arun.click('.seg.answer >> text="Out"'); arun.wait_for_selector('text=Answer changed')
+        fresh(cap); cap.wait_for_selector('.todo >> text=Arun dropped out'); cap.click('.todo .main'); cap.wait_for_selector('text=Dropped out'); cap.click('text=Change the team'); cap.wait_for_selector('text=Arun dropped out and is no longer picked'); cap.wait_for_selector('text=1 of 2 picked'); assert cap.locator('.eleven i').count() in (0, 2)
+        # Bala and John still have to answer; John says Out and closes the app at the reason: the answer is kept
+        john.wait_for_selector('.block', timeout=40000)
+        while john.locator('text=Got it').count(): john.click('text=Got it'); john.wait_for_timeout(700)
+        john.click('.picks button >> nth=1'); john.wait_for_selector("text=What's keeping you away?"); fresh(john); john.wait_for_timeout(1000)
+        while john.locator('text=Got it').count(): john.click('text=Got it'); john.wait_for_timeout(700)
+        john.wait_for_selector('.hero >> text=You: Out')
+        # an alert is deleted while a player looks at it
+        fresh(cap,'#alert'); cap.fill('#ask-title','Wrong message'); cap.click('text=Send to everyone'); arun.wait_for_selector('.block >> text=Wrong message', timeout=40000)
+        fresh(cap,'#alerts'); cap.click('.row >> text=Wrong message'); cap.click('text=Delete this alert'); cap.click('text=Yes, delete it'); cap.wait_for_selector('h1 >> text=Alerts')
+        if arun.locator('.block').count():
+            arun.click('text=Got it'); arun.wait_for_timeout(1500)
+        arun.wait_for_selector('.tabs', timeout=40000)
+        # the start time passes, then a scorer opens the app during the match
+        sql("update public.matches set starts_at = now() - interval '30 minutes'; update public.questions set closes_at = now() - interval '30 minutes' where kind = 'match'")
+        fresh(cap); cap.wait_for_selector('.hero'); cap.wait_for_selector('.todo >> text=Arun dropped out'); fresh(john); john.wait_for_selector('.todo >> text=Time for the toss'); john.click('.todo .main'); john.click('.seg >> text="Kings"'); john.click('.seg >> text="Bowl"'); john.click('text=Next: the score'); john.click('text=Enter the total')
+        john.fill('#tot-r','10'); john.fill('#tot-w','1'); john.click('text=Save the total'); john.wait_for_selector('.score'); fresh(john); john.wait_for_selector('.todo >> text=The match is on'); john.wait_for_selector('.hero >> text=Live'); fresh(bala)
+        while bala.locator('.block').count(): bala.click('.picks button >> nth=0'); bala.wait_for_timeout(700)
+        assert not bala.locator('.todo').count()
+        # nobody entered the result: the captain is reminded the day after, and can finish it
+        make('Lions',30); cap.click('.picks button >> nth=0'); cap.wait_for_selector('.block', state='detached'); sql("update public.matches set starts_at = now() - case opponent when 'Lions' then interval '20 hours' else interval '44 hours' end; update public.members set joined_at = now() - interval '9 days'"); fresh(cap)
+        cap.wait_for_selector('text=How did it go?'); assert cap.locator('text=How did it go?').count() == 2; cap.click('text=Add the result of Match vs Lions'); cap.click('.flow button >> nth=4'); cap.click('.seg >> text="Won"'); cap.click('text=Announce the result'); cap.wait_for_selector('.final >> text=We won')
+        fresh(cap); cap.wait_for_selector('.last5 >> text=W'); cap.wait_for_selector('text=Said In'); assert cap.locator('text=100%').count()   # totals only: no "0 runs"
+        # play again knows the last opponent; a match can be removed while someone is on its page
+        fresh(cap,'#plus'); cap.click('text=Play Lions again'); cap.click('.quick button >> nth=1'); cap.click('form .main'); cap.click('text=Create the match'); cap.wait_for_selector('.block'); cap.click('.picks button >> nth=0'); cap.wait_for_selector('.block', state='detached')
+        fresh(bala)
+        for _ in range(6):
+            bala.wait_for_timeout(700)
+            if bala.locator('.block').count(): bala.click('.picks button >> nth=0')
+        bala.click('.hero'); bala.wait_for_selector('.flow'); fresh(cap); cap.click('.hero'); cap.click('text=Delete this match'); cap.click('text=Yes, delete it'); cap.wait_for_selector('h1 >> text=Matches'); bala.wait_for_selector('.flow', state='detached', timeout=40000); bala.wait_for_selector('.tabs')
+        # removed from the team while the app is open
+        fresh(cap,'#team'); cap.click('.roster summary >> text=Bala'); cap.click('.roster details[open] >> text=Remove from the team'); cap.click('text=Remove Bala'); bala.wait_for_selector('#join-code', timeout=40000)
+        # leaving: the only admin cannot, a player can
+        fresh(cap,'#me'); cap.click('text=Leave the team'); cap.click('text=Yes, leave the team'); cap.wait_for_selector('text=You are the only admin'); fresh(john)
+        while john.locator('.block').count(): john.click('.picks button >> nth=0'); john.wait_for_timeout(700)
+        fresh(john,'#me'); john.click('text=Leave the team'); john.click('text=Yes, leave the team'); john.wait_for_selector('#join-code')
     assert not errs, errs
     cc.storage_state(path=str(tmp/'cap.json')); ac.storage_state(path=str(tmp/'arun.json')); b.close()

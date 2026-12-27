@@ -22,6 +22,7 @@ createServer(async (req, res) => {
     catch (e) { return send(400, { message: e.message, code: "P0001" }); }
   }
   if (p === "/functions/v1/notify") { const r = await fetch("http://127.0.0.1:8000", { method: "POST" }); return send(r.status, await r.json()); }
+  if (p === "/test-sql") { await db.exec(Buffer.from(b, "latin1").toString()); return send(200, {}); } // moves the clock in the situations test
   if (p === "/google-token") { assert.match(b, /assertion=/); return send(200, { access_token: "gtok" }); }
   if (p === "/fcm") { const m = JSON.parse(b).message; got.push(m); return m.token === "dead" ? send(404, { error: "UNREGISTERED" }) : send(200, {}); }
   try { const f = p === "/" ? "/index.html" : p; const d = readFileSync("dist" + f); res.writeHead(200, { "content-type": MIME[extname(f)] ?? "text/plain" }); res.end(d); } catch { send(404, {}); }
@@ -34,6 +35,7 @@ const fn = spawn("node_modules/.bin/deno", ["run", "-A", "--no-lock", "--node-mo
 for (let i = 0; i < 60; i++) { try { await fetch("http://127.0.0.1:8000", { method: "OPTIONS" }); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
 const ui = (s) => new Promise((ok, no) => { const c = spawn("python3", ["test/e2e_ui.py", s, tmp], { stdio: "inherit" }); c.on("exit", (x) => (x ? no(new Error("UI step failed: " + s)) : ok())); });
 try {
+  if (process.argv[2]) { await ui(process.argv[2]); console.log("Situations: all checks passed"); } else {
   await ui("join");
   const arun = (await db.query("select id from public.members where name='Arun'")).rows[0].id;
   assert.equal((await db.query("delete from public.devices where token='https://push.test/arun' returning member_id")).rows[0]?.member_id, arun, "allowing notifications registers the phone at once");
@@ -46,5 +48,5 @@ try {
   assert.equal(web.length, 1); assert.ok(web[0].n > 50 && /vapid/.test(web[0].h.authorization));
   assert.equal((await db.query("select count(*)::int c from public.devices where token='dead'")).rows[0].c, 0);
   await ui("answer");
-  console.log("End to end: all checks passed");
+  console.log("End to end: all checks passed"); }
 } finally { fn.kill(); setTimeout(() => process.exit(), 100); }

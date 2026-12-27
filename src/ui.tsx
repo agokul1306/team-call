@@ -69,16 +69,20 @@ export const go = (hash = "") => { location.hash = hash; };
 export const wa = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
 export const count = (q: Question, i: number) => (q.answers ? Object.values(q.answers).filter((a) => a === i).length : 0);
 
+/** Runs and wickets are only known when matches are scored ball by ball. */
+export const balls = (s: State) => s.members.some((m) => m.runs + m.wickets > 0);
+export const Numbers = ({ me, s }: { me: Member; s: State }) => <dl className="board"><div><dt>Played</dt><dd>{me.picked}</dd></div>{balls(s) ? <><div><dt>Runs</dt><dd>{me.runs}</dd></div><div><dt>Wickets</dt><dd>{me.wickets}</dd></div></>
+  : <><div><dt>Said In</dt><dd>{me.in}</dd></div><div><dt>Matches</dt><dd>{me.matches}</dd></div></>}</dl>;
 export function DateBlock({ iso }: { iso: string }) {
   return <time className="date" dateTime={iso}><span>{fmt(iso, { weekday: "short" })}</span><b>{fmt(iso, { day: "numeric" })}</b><span>{fmt(iso, { month: "short" })}</span></time>;
 }
 export const Shirt = ({ m }: { m: Member }) => <span className="shirt" aria-hidden="true">{m.shirt ?? m.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}</span>;
 
-export function Tally({ q, total }: { q: Question; total: number }) {
+export function Tally({ q, total, side = 11 }: { q: Question; total: number; side?: number }) {
   if (!q.answers) return <p className="tally">{q.answered} of {total} answered</p>;
   const wait = Math.max(0, total - q.answered);
   return <>
-    {q.kind === "match" ? <div className="eleven" role="img" aria-label={`${count(q, 0)} of 11 players in`}>{Array.from({ length: 11 }, (_, i) => <i key={i} className={i < count(q, 0) ? "on" : ""} style={{ animationDelay: `${i * 40}ms` }} />)}</div>
+    {q.kind === "match" ? <div className="eleven" role="img" style={{ "--n": side } as CSSProperties} aria-label={`${count(q, 0)} of ${side} players in`}>{Array.from({ length: side }, (_, i) => <i key={i} className={i < count(q, 0) ? "on" : ""} style={{ animationDelay: `${i * 40}ms` }} />)}</div>
       : <div className="bar" aria-hidden="true">{q.options.map((_, i) => <i key={i} style={{ width: `${(count(q, i) / Math.max(total, 1)) * 100}%` }} />)}</div>}
     <p className="tally">{q.options.map((o, i) => <span key={i}><b>{count(q, i)}</b> {o}</span>)}{q.open && <span><b>{wait}</b> waiting</span>}</p>
   </>;
@@ -92,14 +96,14 @@ export function ScoreLine({ m, s }: { m: Match; s: State }) {
   const names = usFirst(m) ? [s.team.name, m.opponent] : [m.opponent, s.team.name];
   return <div className="lines">{m.innings.map((i, k) => <p key={k}><span>{names[k]}</span><b>{scoreOf(i)}</b><small>{overs(i.balls)} ov</small></p>)}</div>;
 }
-// The town of the ground if the captain typed one ("College ground, Chengalpattu"), otherwise the team's town.
+// The team's town first: the end of a ground's name ("MG ground, Church street") is often not a town.
 function Sky({ m, s }: { m: Match; s: State }) {
-  const w = useWeather((m.place.includes(",") ? m.place.split(",").pop()!.trim() : "") || s.team.town.split(",")[0].trim(), m.startsAt);
+  const w = useWeather(s.team.town.split(",")[0].trim() || (m.place.includes(",") ? m.place.split(",").pop()!.trim() : ""), m.startsAt);
   return w && <em className={w.rain >= 50 ? "sky wet" : "sky"}>{w.sky}, {w.temp}°. {w.rain}% chance of rain</em>;
 }
 export function Ticket({ m, s, hero }: { m: Match; s: State; hero?: boolean }) {
   const q = s.questions.find((x) => x.id === m.qid), st = stage(m), series = s.series.find((x) => x.id === m.seriesId);
-  const reply = m.innings.length ? <ScoreLine m={m} s={s} /> : q ? <><Tally q={q} total={s.members.length} />{q.mine !== null && <p className="mine">You: <b>{q.options[q.mine]}</b></p>}</> : <p>{runs(s) ? "The team has not been asked yet." : "The captain has not asked who is in yet."}</p>;
+  const reply = m.innings.length ? <ScoreLine m={m} s={s} /> : q ? <><Tally q={q} total={s.members.length} side={m.side} />{q.mine !== null && <p className="mine">You: <b>{q.options[q.mine]}</b></p>}</> : <p>{runs(s) ? "The team has not been asked yet." : "The captain has not asked who is in yet."}</p>;
   if (hero) {
     const part = m.title.split(" vs ")[0], cup = series && !series.name.includes(" vs ") ? series.name + ", " : "";
     return <a className="ticket hero" href={`#match-${m.id}`} aria-label={`${m.title}. Open the match`}><Ball />

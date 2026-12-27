@@ -127,6 +127,8 @@ export function demoBackend(): Backend & { team(): Promise<State> } {
     async markPaid(id, m, yes) { const q = find(id); q.paid = (q.paid ?? []).filter((x) => x !== m); if (yes) { q.paid.push(m); q.answers[m] = 0; } },
     async leave() { throw new Error("Leaving is switched off in the demo."); },
     async close(id) { find(id).closed = true; },
+    async deleteAlert(id) { qs.splice(qs.findIndex((q) => q.id === id), 1); },
+    async deleteMatch(id) { for (let i = qs.length; i--;) if (qs[i].matchId === id) qs.splice(i, 1); const m = game(id); matches.splice(matches.indexOf(m), 1); if (m.seriesId && !matches.some((x) => x.seriesId === m.seriesId)) series.splice(series.findIndex((x) => x.id === m.seriesId), 1); },
     async remind(id) { find(id).lastSentAt = ago(0); },
     async setRole(id, role) {
       if (role === "scorer" && members.filter((m) => m.role === "scorer" && m.id !== id).length >= 2) throw new Error("You already have two scorers. Make one of them a player first.");

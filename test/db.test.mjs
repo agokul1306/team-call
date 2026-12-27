@@ -293,4 +293,15 @@ assert.equal((await rpc("service_role", null, "claim_due")).filter((d) => /Night
   await as(raj)("set_role", { member: bid, new_role: "player" }); await fails(as(bala)("set_captain", { member: bid }), /Only the team admin/); await fails(as(raj)("set_captain", { member: randomUUID() }), /not in the team/);
   await fails(rpc("anon", null, "set_captain", { member: bid }), /permission denied/);
 }
+// version 7: deleting for good, and telling the new captain
+{
+  const bid = (await as(bala)("state")).me.id, ids = async () => (await as(raj)("state")), old = await as(raj)("ask", { ...Q, kind: "update", title: "Old news" });
+  await fails(as(bala)("delete_question", { qid: old }), /captain/i); await fails(as(bala)("delete_match", { mid: near }), /Only the team admin/); await fails(as(arun)("delete_question", { qid: old }), /./);
+  await as(raj)("delete_question", { qid: old }); assert.ok(!(await ids()).questions.some((q) => q.id === old)); await fails(as(raj)("delete_question", { qid: old }), /already removed/);
+  const cup = await as(raj)("create_match", { spec: { ...spec, format: "bo3", opponent: "Gone XI", starts: [D(3), D(4), D(5)], ask: true } }); let st = await ids(); const trio = st.matches.filter((m) => m.opponent === "Gone XI");
+  await fails(as(raj)("delete_question", { qid: trio[0].qid }), /Delete the match/);
+  for (const m of trio) await as(raj)("delete_match", { mid: m.id }); st = await ids(); assert.ok(!st.matches.some((m) => m.opponent === "Gone XI") && !st.questions.some((q) => trio.some((m) => m.id === q.matchId)) && !st.series.some((x) => x.id === trio[0].seriesId), "nothing is left behind"); assert.ok(cup);
+  await rpc("service_role", null, "claim_due"); await as(raj)("set_captain", { member: bid }); const told = (await rpc("service_role", null, "claim_due")).filter((d) => /captain now/.test(d.title)); assert.equal(told.length, 1); assert.deepEqual(told[0].devices.map((d) => d.token), ["tok-bala"]);
+  await as(raj)("set_captain", { member: rid }); assert.equal((await rpc("service_role", null, "claim_due")).filter((d) => /captain now/.test(d.title)).length, 0, "not to yourself"); await as(raj)("set_role", { member: bid, new_role: "player" });
+}
 console.log("Database: all checks passed");

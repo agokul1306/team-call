@@ -763,6 +763,25 @@ begin
   update public.questions set closed = true where id = qid and team_id = m.team_id;
 end $$;
 
+-- For good: an alert with its answers (captain), or a match with its alerts, answers and score (admin).
+create or replace function public.delete_question(qid uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := public.tc_captain();
+begin
+  if exists (select 1 from public.questions where id = qid and team_id = m.team_id and kind = 'match') then raise exception 'Delete the match instead.'; end if;
+  delete from public.questions where id = qid and team_id = m.team_id;
+  if not found then raise exception 'This alert was already removed.'; end if;
+end $$;
+
+create or replace function public.delete_match(mid uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := public.tc_admin(); x public.matches := public.tc_match(mid, m);
+begin
+  delete from public.questions where match_id = x.id;
+  delete from public.matches where id = x.id;
+  delete from public.series z where z.id = x.series_id and not exists (select 1 from public.matches where series_id = z.id);
+end $$;
+
 create or replace function public.remind_now(qid uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare m public.members := public.tc_captain();
@@ -832,6 +851,9 @@ begin
   perform 1 from public.teams where id = m.team_id for update;
   update public.members set is_captain = false, role = case role when 'captain' then 'player' else role end where team_id = m.team_id and id <> set_captain.member and (is_captain or role = 'captain');
   update public.members set is_captain = role = 'admin', role = case role when 'admin' then 'admin' else 'captain' end where id = set_captain.member;
+  if set_captain.member <> m.id then
+    insert into public.notices (user_id, title, body) select user_id, 'You are the captain now', m.name || ' made you the captain. You can create matches and send alerts.' from public.members where id = set_captain.member;
+  end if;
 end $$;
 
 create or replace function public.save_team(team_name text, town text, ground text, about text) returns void
@@ -1007,7 +1029,7 @@ revoke execute on function
   public.save_team(text, text, text, text), public.make_move_code(uuid), public.use_move_code(text),
   public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.mark_paid(uuid, uuid, boolean), public.set_result(uuid, text, text),
   public.edit_match(uuid, text, text, timestamptz, text, boolean),
-  public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.set_captain(uuid), public.remove_member(uuid),
+  public.close_question(uuid), public.delete_question(uuid), public.delete_match(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.set_captain(uuid), public.remove_member(uuid),
   public.new_code(), public.register_device(text, text, jsonb), public.claim_due(), public.drop_devices(text[])
 from public, anon, authenticated;
 grant execute on function
@@ -1022,7 +1044,7 @@ grant execute on function
   public.save_team(text, text, text, text), public.make_move_code(uuid), public.use_move_code(text),
   public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.mark_paid(uuid, uuid, boolean), public.set_result(uuid, text, text),
   public.edit_match(uuid, text, text, timestamptz, text, boolean),
-  public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.set_captain(uuid), public.remove_member(uuid),
+  public.close_question(uuid), public.delete_question(uuid), public.delete_match(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.set_captain(uuid), public.remove_member(uuid),
   public.new_code(), public.register_device(text, text, jsonb)
 to authenticated;
 grant execute on function public.claim_due(), public.drop_devices(text[]) to service_role;

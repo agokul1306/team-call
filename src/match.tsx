@@ -4,7 +4,7 @@ import { overs, type Batter } from "./engine";
 import { innings, Live, useBalls } from "./score";
 import { AnswerFor } from "./screens";
 import type { Backend, Match, Question, Result, State } from "./types";
-import { Badge, DateBlock, future, Head, I, plural, pname, Row, runs, scores, ScoreLine, Seg, Shirt, stage, Sure, Tally, time, useDo, usFirst, wa, when, type Act } from "./ui";
+import { Badge, DateBlock, future, go, Head, I, isAdmin, plural, pname, Row, runs, scores, ScoreLine, Seg, Shirt, stage, Sure, Tally, time, useDo, usFirst, wa, when, type Act } from "./ui";
 
 type P = { m: Match; s: State; backend: Backend; act: Act };
 type Step = "in" | "xi" | "toss" | "score" | "result";
@@ -38,6 +38,7 @@ export function MatchPage({ m, s, backend, act, open }: P & { open?: string }) {
       {note}
       {admin && !m.cancelled && !m.result && m.innings.length === 0 && step !== "score" && <section className="tools"><a className="btn" href={`#edit-${m.id}`}>Change time, ground or details</a>
         <Sure label="Cancel this match" yes="Yes, cancel and tell everyone" no="Keep the match" run={() => run(backend.cancelMatch(m.id), "Cancelled. Everyone has been told.")} /></section>}
+      {isAdmin(s) && st !== "live" && <Sure label="Delete this match" yes="Yes, delete it with its answers and score" no="Keep the match" run={async () => { if (await run(backend.deleteMatch(m.id))) go("matches"); }} />}
     </div></>;
 }
 const stamp = (iso: string, plus = 0) => new Date(+new Date(iso) + plus).toISOString().replace(/[-:]|\.\d+/g, "");
@@ -52,7 +53,7 @@ function WhoIsIn({ q, m, s, backend, act, next }: P & { q?: Question; next: () =
   const a = q.answers!, waiting = s.members.filter((x) => a[x.id] === undefined);
   const people = (list: State["members"]) => <ul className="people">{list.map((x) => <li key={x.id}><Shirt m={x} /><span>{x.name}{q.notes[x.id] && <small>{q.notes[x.id]}</small>}</span></li>)}</ul>;
   return <>
-    <Tally q={q} total={s.members.length} />
+    <Tally q={q} total={s.members.length} side={m.side} />
     {q.open && <Seg cls="answer" label="Your answer" items={q.options.map((o, i) => [i, o])} value={q.mine} pick={(i) => run(backend.answer(q.id, i), "Answer changed.")} />}
     {q.open && q.mine !== null && <form className="inline" onSubmit={(e) => { e.preventDefault(); void run(backend.note(q.id, mine), "Note saved."); }}><label>Your note (optional)<input id="note" maxLength={80} placeholder="Coming 10 minutes late" value={mine} onChange={(e) => setMine(e.target.value)} /></label><button className="btn">Save</button></form>}
     {note}
@@ -79,7 +80,7 @@ function Eleven({ q, m, s, backend, act, next }: P & { q?: Question; next: () =>
 }
 function PickXi({ q, m, s, note, save, cancel, skip }: { skip: () => void; q?: Question; m: Match; s: State; note: React.ReactNode; save: (ids: string[], cap: string | null, keeper: string | null, tell: boolean) => void; cancel?: () => void }) {
   const said = (id: string) => q?.answers?.[id], ins = s.members.filter((x) => said(x.id) === 0), rest = s.members.filter((x) => said(x.id) !== 0);
-  const [ids, setIds] = useState<string[]>(m.xi?.filter((id) => id.startsWith("g:") || s.members.some((x) => x.id === id)) ?? ins.slice(0, m.side).map((x) => x.id));
+  const [ids, setIds] = useState<string[]>(m.xi?.filter((id) => id.startsWith("g:") || (s.members.some((x) => x.id === id) && !(said(id)! > 0))) ?? ins.slice(0, m.side).map((x) => x.id));
   const [guests, setGuests] = useState<string[]>(ids.filter((i) => i.startsWith("g:"))), [guest, setGuest] = useState(""), [bad, setBad] = useState("");
   const [cap, setCap] = useState(m.cap ?? ""), [keeper, setKeeper] = useState(m.keeper ?? ""), [tell, setTell] = useState(!m.xi);
   const nm = (id: string) => pname(id, m, s), flip = (id: string) => setIds(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
@@ -87,6 +88,7 @@ function PickXi({ q, m, s, note, save, cancel, skip }: { skip: () => void; q?: Q
   const addGuest = () => { const n = guest.trim().replace(/\s+/g, " "), id = "g:" + n; if (n.length < 2) return setBad("Enter the guest's name."); if (guests.includes(id) || s.members.some((x) => x.name.toLowerCase() === n.toLowerCase())) return setBad("That name is already here."); setBad(""); setGuests([...guests, id]); setIds([...ids, id]); setGuest(""); };
   const why = (id: string) => (!q ? "" : said(id) === undefined ? "Has not answered" : `Said ${q.options[said(id)!]}${q.notes[id] ? `: ${q.notes[id]}` : ""}`);
   return <section className="box"><h3>Pick the playing XI</h3>
+    {!!m.xi?.some((id) => said(id)! > 0) && <p role="alert">{m.xi.filter((id) => said(id)! > 0).map(nm).join(", ")} dropped out and is no longer picked.</p>}
     <p><b className="n">{ids.length}</b> of {m.side} picked{ids.length > m.side && `, ${ids.length - m.side} extra`}</p>
     {ins.length > 0 && <><p className="lab">Said In</p><div className="checks">{ins.map((x) => box(x.id, [x.skill, x.runs > 0 && plural(x.runs, "run"), x.wickets > 0 && plural(x.wickets, "wicket")].filter(Boolean).join(", ")))}</div></>}
     {rest.length > 0 && <details open={!ins.length}><summary>{q ? "Not In or not answered" : "All players"} ({rest.length})</summary><div className="checks">{rest.map((x) => box(x.id, why(x.id)))}</div></details>}

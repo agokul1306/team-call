@@ -7,7 +7,7 @@ import { AppAdmin, Start, Waiting } from "./start";
 import { clearAlert, isAndroidApp, isDemo, onAlert, openSetup, registerPhone, ring, setupStatus, stopRing, takeLaunch, type Setup } from "./phone";
 import { useUpdate } from "./update";
 import type { Backend, HomeData, Kind, Match, Question, State } from "./types";
-import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, isCap, KINDS, msg, Row, plural, runs, see, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon, Crest, Logo, unseen } from "./ui";
+import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, isCap, KINDS, balls, Numbers, Sure, msg, Row, plural, runs, see, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon, Crest, Logo, unseen } from "./ui";
 
 const store = { get: () => { try { const h = JSON.parse(localStorage.getItem("tc-home") || "null") as HomeData | null; return h?.state?.matches ? h : undefined; } catch { return undefined; } },
   set: (h: HomeData | null) => { try { localStorage.setItem("tc-home", JSON.stringify(h)); } catch { /* private mode */ } } };
@@ -201,8 +201,8 @@ function Next({ m, s }: { m: Match; s: State }) {
 function Season({ s }: { s: State }) {
   const me = s.members.find((m) => m.id === s.me.id)!;
   if (!(me.matches + me.runs + me.wickets)) return null;
-  return <section><h3>Your season</h3><a className="season" href="#me"><dl className="board"><div><dt>Played</dt><dd>{me.picked}</dd></div><div><dt>Runs</dt><dd>{me.runs}</dd></div><div><dt>Wickets</dt><dd>{me.wickets}</dd></div></dl>
-    {me.matches > 0 && <p>You said In to <b>{me.in} of {me.matches}</b> matches.</p>}</a></section>;
+  return <section><h3>Your cricket</h3><a className="season" href="#me"><Numbers me={me} s={s} />
+    {balls(s) && me.matches > 0 && <p>You said In to <b>{me.in} of {me.matches}</b> matches.</p>}</a></section>;
 }
 /** How the team is doing: the last five results, the last match and the best players. */
 function Form({ s }: { s: State }) {
@@ -275,6 +275,7 @@ function Detail({ q, s, backend, act }: { q: Question; s: State; backend: Backen
     {!a && <p>Only captains can see who is contributing.</p>}
     {admin && q.open && <section className="tools">{a && q.kind !== "update" && <AnswerFor q={q} s={s} send={(x, i) => run(backend.answerFor(q.id, x, i), "Saved.")} />}
       <button className="btn" onClick={() => run(backend.close(q.id))}>Close this question</button></section>}
+    {admin && <Sure label="Delete this alert" yes="Yes, delete it with all answers" no="Keep it" run={async () => { if (await run(backend.deleteAlert(q.id))) go("alerts"); }} />}
   </div></>;
 }
 

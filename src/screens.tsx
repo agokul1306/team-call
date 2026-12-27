@@ -3,7 +3,7 @@ import { APK_URL, APP_NAME } from "./config";
 import { getLook, setLook, type Look } from "./look";
 import { isAndroidApp, isDemo, isIphone, ring, stopRing, testAlert } from "./phone";
 import type { Backend, Boss, Color, Member, Question, Role, Skill, State } from "./types";
-import { byStart, COLORS, Crest, current, go, Head, I, isAdmin, isCap, MatchRow, msg, plural, ROLE, roleOf, runs, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
+import { byStart, COLORS, Crest, current, go, Head, I, isAdmin, isCap, MatchRow, Numbers, msg, plural, ROLE, roleOf, runs, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
 
 type P = { s: State; backend: Backend; act: Act };
 
@@ -61,7 +61,7 @@ export function Team({ s, backend, act }: P) {
     <section><h3>{s.members.length} {s.members.length === 1 ? "player" : "players"}</h3>
       {admin && s.members.length > 1 && <p><small>Tap a player to give them a role or remove them. The captain runs matches and alerts, and can also be an admin. Scorers keep the score.</small></p>}
       <ul className="roster">{s.members.map((m) => <li key={m.id}>{admin && m.id !== s.me.id
-        ? <details><summary>{line(m)}</summary><Seg label={`Role of ${m.name}`} items={(["player", "scorer", "captain", "admin"] as Role[]).map((r) => [r, ROLE[r]])} value={m.role} pick={(r) => r !== m.role && role(m, r)} />{m.alerts === false && <p><small>{m.name} won't get any alert. Ask them to open the app and tap Allow in the yellow box.</small></p>}<MoveCode backend={backend} m={m} /><div className="acts"><Sure label="Remove from the team" yes={`Remove ${m.name}`} no="Keep" run={() => run(backend.remove(m.id))} /></div></details>
+        ? <details><summary>{line(m)}</summary><Seg label={`Role of ${m.name}`} items={(["player", "scorer", "captain", "admin"] as Role[]).map((r) => [r, ROLE[r]])} value={m.role} pick={(r) => r !== m.role && (r === "captain" && m.role !== "admin" ? run(backend.setCaptain(m.id), `${m.name} is the captain now.`) : role(m, r))} />{m.alerts === false && <p><small>{m.name} won't get any alert. Ask them to open the app and tap Allow in the yellow box.</small></p>}<MoveCode backend={backend} m={m} /><div className="acts"><Sure label="Remove from the team" yes={`Remove ${m.name}`} no="Keep" run={() => run(backend.remove(m.id))} /></div></details>
         : <div className="line">{line(m)}</div>}</li>)}</ul></section>
   </div></>;
 }
@@ -85,7 +85,7 @@ export function Me({ s, backend, act, boss }: P & { boss: Boss | null }) {
   const [playing, setPlaying] = useState(false);
   return <><header className="top me"><Shirt m={me} /><div><h1>{me.name}</h1><p>{[roleOf(me), me.skill].filter(Boolean).join(", ")}</p></div></header><div className="page">
     {boss && <a className="nudge" href="#app"><b>App admin.</b> {boss.requests.length ? `${boss.requests.length} waiting for approval` : `${boss.teams.length} ${boss.teams.length === 1 ? "team" : "teams"}`}</a>}
-    {me.matches + me.runs + me.wickets > 0 && <dl className="board"><div><dt>Played</dt><dd>{me.picked}</dd></div><div><dt>Runs</dt><dd>{me.runs}</dd></div><div><dt>Wickets</dt><dd>{me.wickets}</dd></div></dl>}
+    {me.matches + me.runs + me.wickets > 0 && <Numbers me={me} s={s} />}
     <form onSubmit={(e) => { e.preventDefault(); void run(backend.saveMe(name, shirt === "" ? null : Number(shirt), skill), "Saved."); }}>
       <label>Your name<input id="me-name" required minLength={2} maxLength={30} value={name} onChange={(e) => setName(e.target.value)} /></label>
       <label>Shirt number (optional)<input id="me-shirt" inputMode="numeric" pattern="[0-9]{0,3}" maxLength={3} value={shirt} onChange={(e) => setShirt(e.target.value.replace(/\D/g, ""))} /></label>
