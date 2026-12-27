@@ -71,21 +71,25 @@ export function onAlert(f: () => void) {
   }
 }
 
-// A ring for questions that arrive while the web version is open. The Android app rings by itself.
+// The horn, for questions that arrive while the web version is open. The Android app plays it by itself.
 // Browsers only allow sound after the first tap, so the audio is prepared then.
-let audio: AudioContext | undefined, out: GainNode | undefined;
-if (!isAndroidApp) addEventListener("pointerdown", () => { audio ??= new AudioContext(); void audio.resume(); });
+let audio: AudioContext | undefined, horn: AudioBuffer | undefined, playing: AudioBufferSourceNode | undefined;
+if (!isAndroidApp && !isDemo) addEventListener("pointerdown", () => {
+  if (audio) return void audio.resume();
+  audio = new AudioContext();
+  void audio.resume();
+  fetch("./horn.mp3").then((r) => r.arrayBuffer()).then((b) => audio!.decodeAudioData(b)).then((b) => { horn = b; }).catch((e) => console.warn("horn", e));
+});
 export function ring() {
   if (isAndroidApp) return;
+  stopRing();
   navigator.vibrate?.([700, 300, 700, 500, 700, 300, 700]); // iPhone has no web vibration
-  if (!audio) return;
+  if (!audio || !horn) return;
   void audio.resume();
-  out = audio.createGain(); out.connect(audio.destination);
-  for (let r = 0; r < 3; r++) [784, 988, 1175, 988, 1175, 1568].forEach((f, k) => {
-    const at = audio!.currentTime + r * 1.6 + k * 0.17, o = audio!.createOscillator(), g = audio!.createGain();
-    o.type = "triangle"; o.frequency.value = f;
-    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.6, at + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.5);
-    o.connect(g).connect(out!); o.start(at); o.stop(at + 0.55);
-  });
+  playing = audio.createBufferSource();
+  playing.buffer = horn; playing.connect(audio.destination); playing.start();
 }
-export const stopRing = () => { navigator.vibrate?.(0); out?.disconnect(); out = undefined; }; // keeps the audio ready for the next question
+export function stopRing() {
+  navigator.vibrate?.(0);
+  playing?.stop(); playing = undefined;
+}

@@ -22,7 +22,7 @@ import org.json.JSONException;
 public class AskService extends FirebaseMessagingService {
 
     // Android fixes a channel's sound once it exists, so a new sound needs a new channel name.
-    static final String ASK = "questions-ring";
+    static final String ASK = "questions-horn";
     static final String NOTE = "captain-notes";
     // About 10 seconds of buzzing, in step with the ring. Both stop when the player answers.
     static final long[] BUZZ = { 0, 700, 300, 700, 500, 700, 300, 700, 500, 700, 300, 700, 500, 700, 300, 700, 500, 700, 300, 700 };
@@ -67,7 +67,8 @@ public class AskService extends FirebaseMessagingService {
         NotificationManager manager = getSystemService(NotificationManager.class);
         Uri ring = Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.ask);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.deleteNotificationChannel("questions"); // from the first version
+            manager.deleteNotificationChannel("questions"); // from earlier versions
+            manager.deleteNotificationChannel("questions-ring");
             NotificationChannel ask = new NotificationChannel(ASK, "Team questions", NotificationManager.IMPORTANCE_HIGH);
             ask.setSound(ring, new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
