@@ -144,6 +144,7 @@ end $$;
 -- admin: runs the team. captain: runs matches. scorer: toss, score, result. player: answers.
 alter table public.members drop constraint if exists members_role_check;
 alter table public.members add constraint members_role_check check (role in ('admin', 'captain', 'scorer', 'player'));
+alter table public.members add column if not exists is_captain boolean not null default false;  -- an admin who is also the captain
 alter table public.teams
   add column if not exists town text not null default '',
   add column if not exists ground text not null default '',
@@ -318,7 +319,7 @@ create or replace function public.make_admin(member uuid) returns void
 language plpgsql security definer set search_path = '' as $$
 declare boss uuid := public.tc_boss(); m public.members;
 begin
-  update public.members set role = 'admin' where id = member returning * into m;
+  update public.members set is_captain = is_captain or role = 'captain', role = 'admin' where id = member returning * into m;
   if m.id is null then raise exception 'That person is not in the team any more.'; end if;
   insert into public.notices (user_id, title, body) select m.user_id, 'You are now the admin of ' || name, 'Open the app to manage your team.' from public.teams where id = m.team_id and m.user_id <> boss;
 end $$;
@@ -421,7 +422,7 @@ begin
     'team', jsonb_build_object('name', t.name, 'code', t.code, 'color', t.color, 'town', t.town, 'ground', t.ground, 'about', t.about),
     'record', (select jsonb_build_object('won', count(*) filter (where result = 'won'), 'lost', count(*) filter (where result = 'lost'),
                  'tied', count(*) filter (where result = 'tied')) from public.matches where team_id = m.team_id and not cancelled),
-    'members', (select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'role', p.role, 'shirt', p.shirt, 'skill', p.skill,
+    'members', (select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'role', p.role, 'captain', p.role = 'captain' or (p.role = 'admin' and p.is_captain), 'shirt', p.shirt, 'skill', p.skill,
                   -- matches already played since this player joined, how many they said In to, and how often they were picked
                   'alerts', case when m.role in ('admin', 'captain') then exists (select 1 from public.devices where member_id = p.id) end,
                   'matches', g.n, 'in', g.said_in, 'picked', g.picked, 'runs', b.runs, 'wickets', b.wickets) order by array_position(array['admin', 'captain', 'scorer', 'player'], p.role), lower(p.name))
@@ -817,8 +818,20 @@ begin
   if new_role = 'scorer' and (select count(*) from public.members where team_id = m.team_id and role = 'scorer' and id <> member) >= 2 then
     raise exception 'You already have two scorers. Make one of them a player first.';
   end if;
-  if new_role = 'captain' then update public.members set role = 'player' where team_id = m.team_id and role = 'captain' and id <> member; end if;
-  update public.members set role = new_role where id = member;
+  if new_role = 'captain' then update public.members set is_captain = false, role = case role when 'captain' then 'player' else role end where team_id = m.team_id and id <> member and (is_captain or role = 'captain'); end if;
+  -- a captain who becomes an admin stays the captain
+  update public.members set is_captain = new_role = 'admin' and (is_captain or role = 'captain'), role = new_role where id = member;
+end $$;
+
+-- Makes someone the captain. An admin keeps the admin role as well, so one person can be both.
+create or replace function public.set_captain(member uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare m public.members := public.tc_admin();
+begin
+  if not exists (select 1 from public.members p where p.id = set_captain.member and p.team_id = m.team_id) then raise exception 'That player is not in the team.'; end if;
+  perform 1 from public.teams where id = m.team_id for update;
+  update public.members set is_captain = false, role = case role when 'captain' then 'player' else role end where team_id = m.team_id and id <> set_captain.member and (is_captain or role = 'captain');
+  update public.members set is_captain = role = 'admin', role = case role when 'admin' then 'admin' else 'captain' end where id = set_captain.member;
 end $$;
 
 create or replace function public.save_team(team_name text, town text, ground text, about text) returns void
@@ -994,7 +1007,7 @@ revoke execute on function
   public.save_team(text, text, text, text), public.make_move_code(uuid), public.use_move_code(text),
   public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.mark_paid(uuid, uuid, boolean), public.set_result(uuid, text, text),
   public.edit_match(uuid, text, text, timestamptz, text, boolean),
-  public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.remove_member(uuid),
+  public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.set_captain(uuid), public.remove_member(uuid),
   public.new_code(), public.register_device(text, text, jsonb), public.claim_due(), public.drop_devices(text[])
 from public, anon, authenticated;
 grant execute on function
@@ -1009,7 +1022,7 @@ grant execute on function
   public.save_team(text, text, text, text), public.make_move_code(uuid), public.use_move_code(text),
   public.save_me(text, int, text), public.set_color(text), public.add_note(uuid, text), public.mark_paid(uuid, uuid, boolean), public.set_result(uuid, text, text),
   public.edit_match(uuid, text, text, timestamptz, text, boolean),
-  public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.remove_member(uuid),
+  public.close_question(uuid), public.remind_now(uuid), public.set_role(uuid, text), public.set_captain(uuid), public.remove_member(uuid),
   public.new_code(), public.register_device(text, text, jsonb)
 to authenticated;
 grant execute on function public.claim_due(), public.drop_devices(text[]) to service_role;

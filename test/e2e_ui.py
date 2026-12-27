@@ -91,6 +91,8 @@ with sync_playwright() as p:
         new.wait_for_selector('.block >> text=Balls', timeout=40000); new.click('.picks button >> nth=0'); new.wait_for_selector('.block', state='detached')
         new.goto(U); new.reload(); new.wait_for_selector('.last5'); new.wait_for_selector('.season'); assert not new.locator('.row >> text=Balls').count(); new.wait_for_selector('.tabs .dot'); new.click('.tabs >> text=Alerts'); new.wait_for_selector('.row >> text=Balls'); new.click('.tabs >> text=Home'); new.wait_for_selector('.mates'); assert not new.locator('.tabs .dot').count()
         cap.goto(U+'#alerts'); cap.reload(); cap.click('.row >> text=Balls'); cap.wait_for_selector('.paid >> text=of ₹400 collected'); cap.click('.paid li button >> nth=0'); cap.wait_for_selector('.paid h3 >> text=₹200'); cap.wait_for_selector('.paid [aria-pressed=true]')
+        # one person can be the admin and the captain
+        cap.goto(U+'#team'); cap.select_option('#team-cap', label='Vijay (admin)'); cap.wait_for_selector('text=Vijay is the captain now'); cap.goto(U+'#me'); cap.wait_for_selector('.top >> text=Admin and captain'); assert cap.locator('.tabs .ask').count()
         # opens without signal
         cap.goto(U); cap.wait_for_selector('.hero'); cap.wait_for_timeout(500); cc.set_offline(True); cap.reload(); cap.wait_for_selector('.hero'); cc.set_offline(False)
     assert not errs, errs

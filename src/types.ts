@@ -4,7 +4,7 @@ export type Role = "admin" | "captain" | "scorer" | "player";
 export type Skill = "" | "Batter" | "Bowler" | "All-rounder" | "Keeper";
 export type Result = "won" | "lost" | "tied" | "off";
 export type Color = "cherry" | "royal" | "green" | "orange" | "purple" | "black";
-export type Member = { id: string; name: string; role: Role; shirt: number | null; skill: Skill; matches: number; in: number; picked: number; runs: number; wickets: number; alerts: boolean | null };
+export type Member = { id: string; name: string; role: Role; captain?: boolean; shirt: number | null; skill: Skill; matches: number; in: number; picked: number; runs: number; wickets: number; alerts: boolean | null };
 export type Format = "single" | "bo3" | "bo5" | "tournament";
 export type Series = { id: string; kind: Exclude<Format, "single">; name: string };
 export type Match = {
@@ -71,6 +71,7 @@ export interface Backend {
   close(qid: string): Promise<void>;
   remind(qid: string): Promise<void>;
   setRole(id: string, role: Role): Promise<void>;
+  setCaptain(id: string): Promise<void>; // an admin keeps the admin role
   remove(id: string): Promise<void>;
   newCode(): Promise<void>;
   registerDevice(kind: "android" | "web", token: string, sub: unknown): Promise<void>;

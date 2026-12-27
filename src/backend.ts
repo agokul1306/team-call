@@ -58,6 +58,7 @@ export function realBackend(): Backend {
     async close(qid) { await call("close_question", { qid }); },
     async remind(qid) { await call("remind_now", { qid }); void push(); },
     async setRole(member, new_role) { await call("set_role", { member, new_role }); },
+    async setCaptain(member) { await call("set_captain", { member }); },
     async remove(member) { await call("remove_member", { member }); },
     async newCode() { await call("new_code"); },
     async registerDevice(kind, token, sub) { await call("register_device", { kind, token, sub }); },

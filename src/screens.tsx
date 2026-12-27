@@ -3,7 +3,7 @@ import { APK_URL, APP_NAME } from "./config";
 import { getLook, setLook, type Look } from "./look";
 import { isAndroidApp, isDemo, isIphone, ring, stopRing, testAlert } from "./phone";
 import type { Backend, Boss, Color, Member, Question, Role, Skill, State } from "./types";
-import { byStart, COLORS, Crest, current, go, Head, I, isAdmin, MatchRow, msg, plural, ROLE, runs, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
+import { byStart, COLORS, Crest, current, go, Head, I, isAdmin, isCap, MatchRow, msg, plural, ROLE, roleOf, runs, Seg, Shirt, Sure, Ticket, useDo, wa, type Act } from "./ui";
 
 type P = { s: State; backend: Backend; act: Act };
 
@@ -46,19 +46,20 @@ export function Team({ s, backend, act }: P) {
   const admin = isAdmin(s), t = s.team;
   const link = !isDemo && APK_URL ? `\nAndroid: ${APK_URL}\niPhone (open in Safari): ${APK_URL.replace(/^https:\/\/github\.com\/([^/]+)\/([^/]+).*/, "https://$1.github.io/$2/")}` : "";
   const of = (r: Role) => s.members.filter((m) => m.role === r).map((m) => m.name).join(", ");
-  const line = (m: Member) => <><Shirt m={m} /><span>{m.name}{m.id === s.me.id && " (you)"}<small>{[m.role !== "player" && ROLE[m.role], m.skill, m.runs > 0 && plural(m.runs, "run"), m.wickets > 0 && plural(m.wickets, "wicket")].filter(Boolean).join(", ")}</small></span>
+  const cap = s.members.find(isCap);
+  const line = (m: Member) => <><Shirt m={m} /><span>{m.name}{m.id === s.me.id && " (you)"}<small>{[m.role !== "player" && roleOf(m), m.skill, m.runs > 0 && plural(m.runs, "run"), m.wickets > 0 && plural(m.wickets, "wicket")].filter(Boolean).join(", ")}</small></span>
     {m.alerts === false && <em className="badge">Alerts off</em>}
     {m.matches > 0 && <span className="avail">{m.in}/{m.matches}<i style={{ width: `${(m.in / m.matches) * 100}%` }} /></span>}</>;
-  const role = (m: Member, r: Role) => { const was = s.members.find((x) => x.role === "captain"); void run(backend.setRole(m.id, r), r === "captain" && was && was.id !== m.id ? `${m.name} is the captain now. ${was.name} is a player again.` : `${m.name} is now ${r === "admin" ? "an admin" : `a ${r}`}.`); };
+  const role = (m: Member, r: Role) => { const was = s.members.find(isCap); void run(backend.setRole(m.id, r), r === "captain" && was && was.id !== m.id ? `${m.name} is the captain now.` : `${m.name} is now ${r === "admin" ? "an admin" : `a ${r}`}.`); };
   return <><header className="top homehead"><a href="#" aria-label="Back"><I n="back" /></a><Crest name={t.name} us /><h1>{t.name}</h1>{admin && <a href="#team-edit">Edit</a>}</header><div className="page">
     {(t.town || t.ground || t.about) && <section className="about">{t.about && <p>{t.about}</p>}{t.town && <p><I n="pin" />{t.town}</p>}{t.ground && <p><I n="home" />Home ground: {t.ground}</p>}</section>}
-    <dl className="crew"><div><dt>Admin</dt><dd>{of("admin")}</dd></div><div><dt>Captain</dt><dd>{of("captain") || "Not chosen"}</dd></div><div><dt>Scorers</dt><dd>{of("scorer") || "Not chosen"}</dd></div></dl>
+    <dl className="crew"><div><dt>Admin</dt><dd>{of("admin")}</dd></div><div><dt>Captain</dt><dd>{admin ? <select id="team-cap" aria-label="Captain" value={cap?.id ?? ""} onChange={(e) => { const x = s.members.find((m) => m.id === e.target.value); if (x) void run(backend.setCaptain(x.id), `${x.name} is the captain now.`); }}>{!cap && <option value="">Choose the captain</option>}{s.members.map((m) => <option key={m.id} value={m.id}>{m.name}{m.role === "admin" && " (admin)"}</option>)}</select> : cap?.name ?? "Not chosen"}</dd></div><div><dt>Scorers</dt><dd>{of("scorer") || "Not chosen"}</dd></div></dl>
     <section className="code"><p>Team code</p><strong>{t.code}</strong>
       <div className="acts"><a className="btn" target="_blank" rel="noreferrer" href={wa(`Join the ${t.name} team in the ${APP_NAME} app.${link}\nTeam code: ${t.code}`)}>Invite on WhatsApp</a>
         {admin && <button className="btn" onClick={() => run(backend.newCode(), "New code made. The old one no longer works.")}>Change code</button>}</div></section>
     {note}
     <section><h3>{s.members.length} {s.members.length === 1 ? "player" : "players"}</h3>
-      {admin && s.members.length > 1 && <p><small>Tap a player to give them a role or remove them. A captain runs matches and alerts. Scorers keep the score.</small></p>}
+      {admin && s.members.length > 1 && <p><small>Tap a player to give them a role or remove them. The captain runs matches and alerts, and can also be an admin. Scorers keep the score.</small></p>}
       <ul className="roster">{s.members.map((m) => <li key={m.id}>{admin && m.id !== s.me.id
         ? <details><summary>{line(m)}</summary><Seg label={`Role of ${m.name}`} items={(["player", "scorer", "captain", "admin"] as Role[]).map((r) => [r, ROLE[r]])} value={m.role} pick={(r) => r !== m.role && role(m, r)} />{m.alerts === false && <p><small>{m.name} won't get any alert. Ask them to open the app and tap Allow in the yellow box.</small></p>}<MoveCode backend={backend} m={m} /><div className="acts"><Sure label="Remove from the team" yes={`Remove ${m.name}`} no="Keep" run={() => run(backend.remove(m.id))} /></div></details>
         : <div className="line">{line(m)}</div>}</li>)}</ul></section>
@@ -82,7 +83,7 @@ export function Me({ s, backend, act, boss }: P & { boss: Boss | null }) {
   const me = s.members.find((m) => m.id === s.me.id)!;
   const [name, setName] = useState(me.name), [shirt, setShirt] = useState(me.shirt === null ? "" : String(me.shirt)), [skill, setSkill] = useState<Skill>(me.skill), [look, setL] = useState<Look>(getLook);
   const [playing, setPlaying] = useState(false);
-  return <><header className="top me"><Shirt m={me} /><div><h1>{me.name}</h1><p>{[ROLE[me.role], me.skill].filter(Boolean).join(", ")}</p></div></header><div className="page">
+  return <><header className="top me"><Shirt m={me} /><div><h1>{me.name}</h1><p>{[roleOf(me), me.skill].filter(Boolean).join(", ")}</p></div></header><div className="page">
     {boss && <a className="nudge" href="#app"><b>App admin.</b> {boss.requests.length ? `${boss.requests.length} waiting for approval` : `${boss.teams.length} ${boss.teams.length === 1 ? "team" : "teams"}`}</a>}
     {me.matches + me.runs + me.wickets > 0 && <dl className="board"><div><dt>Played</dt><dd>{me.picked}</dd></div><div><dt>Runs</dt><dd>{me.runs}</dd></div><div><dt>Wickets</dt><dd>{me.wickets}</dd></div></dl>}
     <form onSubmit={(e) => { e.preventDefault(); void run(backend.saveMe(name, shirt === "" ? null : Number(shirt), skill), "Saved."); }}>

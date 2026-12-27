@@ -1,5 +1,6 @@
 // Everything happens in memory. Used only by "npm run demo".
 import { legal, play, type Ball } from "./engine";
+import { isCap } from "./ui";
 import type { Backend, Boss, Color, HomeData, Match, Member, Question, Series, Skill, State } from "./types";
 const names = ["Vijay", "Arun", "Bala", "Dinesh", "Farhan", "Ganesh", "Hari", "Joel", "Karthik", "Manoj", "Naveen", "Prakash", "Ravi", "Suresh"];
 const skills: Skill[] = ["Batter", "Bowler", "All-rounder", "Batter", "Bowler", "Batter", "Keeper", "Bowler", "All-rounder", "Batter", "Bowler", "All-rounder", "Batter", "Bowler"];
@@ -129,8 +130,9 @@ export function demoBackend(): Backend & { team(): Promise<State> } {
     async remind(id) { find(id).lastSentAt = ago(0); },
     async setRole(id, role) {
       if (role === "scorer" && members.filter((m) => m.role === "scorer" && m.id !== id).length >= 2) throw new Error("You already have two scorers. Make one of them a player first.");
-      if (role === "captain") members.forEach((m) => { if (m.role === "captain") m.role = "player"; });
-      members.find((m) => m.id === id)!.role = role; },
+      if (role === "captain") members.forEach((m) => { if (m.role === "captain") m.role = "player"; m.captain = false; });
+      const x = members.find((m) => m.id === id)!; x.captain = role === "captain" || (role === "admin" && isCap(x)); x.role = role; },
+    async setCaptain(id) { members.forEach((m) => { m.captain = m.id === id; if (m.role === "captain" && m.id !== id) m.role = "player"; else if (m.id === id && m.role !== "admin") m.role = "captain"; }); },
     async remove(id) { members.splice(members.findIndex((m) => m.id === id), 1); },
     async newCode() { code = "T4HXQ9B"; },
     async registerDevice() {},

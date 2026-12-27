@@ -7,7 +7,7 @@ import { AppAdmin, Start, Waiting } from "./start";
 import { clearAlert, isAndroidApp, isDemo, onAlert, openSetup, registerPhone, ring, setupStatus, stopRing, takeLaunch, type Setup } from "./phone";
 import { useUpdate } from "./update";
 import type { Backend, HomeData, Kind, Match, Question, State } from "./types";
-import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, KINDS, msg, Row, plural, runs, see, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon, Crest, Logo, unseen } from "./ui";
+import { Ball, byStart, COLORS, count, current, DateBlock, go, Head, I, isCap, KINDS, msg, Row, plural, runs, see, Seg, Shirt, stage, Tally, Ticket, time, useDo, wa, when, type Act, type Icon, Crest, Logo, unseen } from "./ui";
 
 const store = { get: () => { try { const h = JSON.parse(localStorage.getItem("tc-home") || "null") as HomeData | null; return h?.state?.matches ? h : undefined; } catch { return undefined; } },
   set: (h: HomeData | null) => { try { localStorage.setItem("tc-home", JSON.stringify(h)); } catch { /* private mode */ } } };
@@ -231,7 +231,7 @@ function Alerts({ s }: { s: State }) {
 /* A new team's admin gets a short list until the team is ready. */
 function FirstSteps({ s }: { s: State }) {
   if (s.me.role !== "admin" || s.record.won + s.record.lost + s.record.tied > 0) return null;
-  const steps: [string, string, boolean][] = [["Add your team's details", "#team-edit", !!(s.team.town || s.team.ground || s.team.about)], ["Invite your players", "#team", s.members.length > 1], ["Choose a captain", "#team", s.members.some((m) => m.role === "captain")], ["Choose up to 2 scorers", "#team", s.members.some((m) => m.role === "scorer")], ["Create your first match", "#new", s.matches.length > 0]];
+  const steps: [string, string, boolean][] = [["Add your team's details", "#team-edit", !!(s.team.town || s.team.ground || s.team.about)], ["Invite your players", "#team", s.members.length > 1], ["Choose a captain", "#team", s.members.some(isCap)], ["Choose up to 2 scorers", "#team", s.members.some((m) => m.role === "scorer")], ["Create your first match", "#new", s.matches.length > 0]];
   const left = steps.filter((x) => !x[2]).length;
   if (!left) return null;
   return <details className="first"><summary>Set up your team: {steps.length - left} of {steps.length} done</summary><ol>{steps.map(([t, to, ok]) => <li key={t} className={ok ? "ok" : ""}><a href={to}><I n={ok ? "yes" : "next"} />{t}</a></li>)}</ol></details>;

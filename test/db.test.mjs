@@ -283,4 +283,14 @@ assert.equal((await rpc("service_role", null, "claim_due")).filter((d) => /Night
   await fails(as(bala)("mark_paid", { qid: cash, member: bid, paid: true }), /captain/i); await fails(as(raj)("mark_paid", { qid: (await mt(raj, near)).qid, member: bid, paid: true }), /removed/);
   await fails(rpc("anon", null, "mark_paid", { qid: cash, member: bid, paid: true }), /permission denied/);
 }
+// version 7: the admin can be the captain too
+{
+  const all = async () => (await as(raj)("state")).members, caps = async () => (await all()).filter((m) => m.captain).map((m) => [m.id, m.role]), bid = (await as(bala)("state")).me.id;
+  await as(raj)("set_captain", { member: rid }); assert.deepEqual(await caps(), [[rid, "admin"]], "admin and captain at once");
+  await as(raj)("set_captain", { member: bid }); assert.deepEqual(await caps(), [[bid, "captain"]], "one captain at a time"); assert.equal((await all()).find((m) => m.id === rid).role, "admin");
+  await as(raj)("set_role", { member: bid, new_role: "admin" }); assert.deepEqual(await caps(), [[bid, "admin"]], "a captain who becomes admin stays captain");
+  await as(raj)("set_captain", { member: rid }); assert.deepEqual(await caps(), [[rid, "admin"]]); assert.equal((await all()).find((m) => m.id === bid).role, "admin", "the old one stays admin");
+  await as(raj)("set_role", { member: bid, new_role: "player" }); await fails(as(bala)("set_captain", { member: bid }), /Only the team admin/); await fails(as(raj)("set_captain", { member: randomUUID() }), /not in the team/);
+  await fails(rpc("anon", null, "set_captain", { member: bid }), /permission denied/);
+}
 console.log("Database: all checks passed");

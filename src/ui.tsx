@@ -38,6 +38,9 @@ export const when = (iso: string) => fmt(iso, { weekday: "short", day: "numeric"
 export const time = (iso: string) => fmt(iso, { hour: "numeric", minute: "2-digit" });
 export const future = (iso: string | null) => !!iso && +new Date(iso) > Date.now();
 export const ROLE = { admin: "Admin", captain: "Captain", scorer: "Scorer", player: "Player" } as const;
+/** The captain can also be an admin. */
+export const isCap = (m: Member) => m.captain ?? m.role === "captain";
+export const roleOf = (m: Member) => m.role === "admin" && isCap(m) ? "Admin and captain" : ROLE[m.role];
 export const isAdmin = (s: State) => s.me.role === "admin";
 /** Admin and captain run matches and alerts. */
 export const runs = (s: State) => s.me.role === "admin" || s.me.role === "captain";
